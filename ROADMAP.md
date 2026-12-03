@@ -51,3 +51,6 @@
 - pandas-ta beta, sorun çıkarsa göstergeleri kendi koduna taşı
 - GitHub runner'ları ABD'de: konum kısıtlı API'leri yerelde değil
   Actions'ta test et
+
+  - [ ] CoinGecko ile çapraz kontrolde eşik %3 olsun (ortalama fiyat ve farklı
+      saat damgası yüzünden). Binance-BtcTurk kıyası %1'de kalsın.
