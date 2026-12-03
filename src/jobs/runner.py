@@ -149,6 +149,8 @@ def _scan(repo: Repository, settings: Settings, title: str, asset_types: list[st
                 _remember_issues(repo, stats, asset, issues, today)
                 continue
             frame = compute_indicators(candles)
+            if not frame.attrs.get("volume_known", True):
+                logger.info("%s hacim verisi yok, volume_spike atlandı", asset.symbol)
             if not frame_ready(frame):
                 stats.skipped_short.append(asset.symbol)
                 logger.warning("%s atlandı: göstergeler hazır değil", asset.symbol)

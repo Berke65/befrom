@@ -149,6 +149,15 @@ def test_volume_spike_starts_at_one_and_a_half_times() -> None:
     assert "volume_spike" not in _rules(below)
 
 
+def test_missing_volume_skips_the_spike_rule(caplog) -> None:
+    frame = _frame(close=[99.0, 100.0], volume=[1000.0, 5000.0])
+    frame.attrs["volume_known"] = False
+    with caplog.at_level("INFO"):
+        result = score_latest(frame, DEFAULT_RULE_WEIGHTS)
+    assert "volume_spike" not in _rules(result)
+    assert "volume_spike atlandı" in caplog.text
+
+
 def test_cooldown_includes_the_tenth_calendar_day() -> None:
     signal_date = date(2026, 12, 3)
     assert cooldown_since(date(2026, 12, 13)) == signal_date

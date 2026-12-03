@@ -135,6 +135,7 @@ class Repository:
                     "low": candle.low,
                     "close": candle.close,
                     "volume": candle.volume,
+                    "source": candle.source or None,
                 }
                 for candle in chunk
             ]
@@ -147,6 +148,7 @@ class Repository:
                     "low": stmt.excluded.low,
                     "close": stmt.excluded.close,
                     "volume": stmt.excluded.volume,
+                    "source": stmt.excluded.source,
                 },
             )
             self.session.execute(stmt)
@@ -167,6 +169,7 @@ class Repository:
                 low=Decimal(row.low),
                 close=Decimal(row.close),
                 volume=Decimal(row.volume),
+                source=row.source or "",
             )
             for row in rows
         ]

@@ -15,6 +15,7 @@ class Candle:
     low: Decimal
     close: Decimal
     volume: Decimal
+    source: str = ""
 
 
 @dataclass(frozen=True)

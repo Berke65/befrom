@@ -77,6 +77,7 @@ class PriceHistory(Base):
     low: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=False)
     close: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=False)
     volume: Mapped[Decimal] = mapped_column(Numeric(24, 4), nullable=False)
+    source: Mapped[str | None] = mapped_column(String(16))
 
     asset: Mapped[Asset] = relationship(back_populates="prices")
 

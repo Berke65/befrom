@@ -78,6 +78,7 @@ def compute_indicators(candles: list[Candle]) -> pd.DataFrame:
     # 250 mum eşiğinde 52 haftalık pencere de dolsun diye min_periods 250.
     frame["low_52w"] = frame["low"].rolling(WEEKS_52_BARS, min_periods=MIN_HISTORY_BARS).min()
     frame["high_52w"] = frame["high"].rolling(WEEKS_52_BARS, min_periods=MIN_HISTORY_BARS).max()
+    frame.attrs["volume_known"] = not candles or candles[-1].source != "coingecko"
     return frame
 
 

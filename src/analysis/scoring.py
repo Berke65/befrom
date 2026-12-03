@@ -159,8 +159,11 @@ def score_latest(frame: pd.DataFrame, weights: dict[str, Decimal]) -> ScoreResul
     add("macd_cross_up", _macd_crossed_up(frame))
 
     positive_day = close > _decimal(previous["close"])
-    volume_spike = volume_avg > 0 and volume >= VOLUME_SPIKE_RATIO * volume_avg and positive_day
-    add("volume_spike", volume_spike)
+    if frame.attrs.get("volume_known", True):
+        volume_spike = volume_avg > 0 and volume >= VOLUME_SPIKE_RATIO * volume_avg and positive_day
+        add("volume_spike", volume_spike)
+    else:
+        logger.info("Hacim verisi yok, volume_spike atlandı")
 
     near_low = low_52 > 0 and (close - low_52) / low_52 <= NEAR_52W_LOW_BAND
     add("near_52w_low", near_low and not trend_up)

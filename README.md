@@ -47,7 +47,7 @@ python -m src.main --mode all
 ```
 
 - `bist`: BIST 100, BIST 30 bayrağı ve gram gümüş. Kıyas serileri (`XU100.IS`, `USDTRY=X`, `SI=F`) de saklanır.
-- `crypto`: BTC, ETH, SOL, AVAX, XRP, BNB, ADA, LINK, DOT, DOGE için TRY paritesi. Önce Binance, olmazsa BtcTurk.
+- `crypto`: BTC, ETH, SOL, AVAX, XRP, BNB, ADA, LINK, DOT, DOGE için TRY paritesi. Sıra: Binance data-api, BtcTurk, CoinGecko. Kullanılan kaynak `price_history.source` alanına yazılır.
 - `evaluate`: vadesi gelen sinyallerin getirisini yazar. Hisse ve gümüşte 5, 10, 20 işlem günü; kriptoda 7, 14, 30 takvim günü.
 - `all`: üçünü sırayla çalıştırır. BIST ve kripto bütçeyi birbirine karıştırmaz; her tarama `BUDGET_TRY` tutarını kendi sinyallerine dağıtır.
 

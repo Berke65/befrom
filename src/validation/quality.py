@@ -142,17 +142,21 @@ def inspect_candles(
 def divergence_issue(
     *,
     issue_date: date,
-    binance_close: Decimal,
-    btcturk_close: Decimal,
+    left_source: str,
+    right_source: str,
+    left_close: Decimal,
+    right_close: Decimal,
     gap: Decimal,
 ) -> QualityIssue:
     return QualityIssue(
         issue_type="price_divergence",
         issue_date=issue_date,
         details={
-            "binance_close": float(binance_close),
-            "btcturk_close": float(btcturk_close),
-            "gap_pct": float((gap * 100).quantize(Decimal("0.01"))),
+            "left_source": left_source,
+            "right_source": right_source,
+            "left_close": format(left_close, "f"),
+            "right_close": format(right_close, "f"),
+            "gap_pct": format(gap * Decimal("100"), "f"),
         },
         excluded_until=None,
     )
@@ -177,5 +181,7 @@ def describe(issue: QualityIssue) -> str:
             f"{until} tarihine kadar sinyal yok"
         )
     if issue.issue_type == "price_divergence":
-        return f"Binance ve BtcTurk kapanışı %{_pct_text(issue.details['gap_pct'])} ayrıştı"
+        left = issue.details.get("left_source") or "Binance"
+        right = issue.details.get("right_source") or "BtcTurk"
+        return f"{left} ve {right} kapanışı %{_pct_text(issue.details['gap_pct'])} ayrıştı"
     return issue.issue_type
