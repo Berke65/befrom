@@ -115,7 +115,7 @@ Ek depo sırları:
 | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare hesap kimliği |
 | `TELEGRAM_WEBHOOK_SECRET` | Webhook başlığını doğrular. BotFather token’ı değildir. 1–256 karakter; yalnızca harf, rakam, `_` ve `-`. |
 
-Token için Cloudflare’de **My Profile → API Tokens → Edit Cloudflare Workers** şablonunu kullanın. Hesap kimliği Workers sayfasının sağındadır. `DATABASE_URL`, `TELEGRAM_TOKEN` ve `TELEGRAM_CHAT_ID` mevcut sırlardır; yayın bunları Worker secret olarak da yükler. Webhook sırrı `.env` dosyasına yazılmaz.
+Token için Cloudflare’de **My Profile → API Tokens → Edit Cloudflare Workers** şablonunu kullanın. Hesap kimliği Workers sayfasının sağındadır. İlk yayından önce aynı hesapta bir `workers.dev` alt alanı açın; açılmazsa yayın durur ve webhook kurulmaz. `DATABASE_URL`, `TELEGRAM_TOKEN` ve `TELEGRAM_CHAT_ID` mevcut sırlardır; yayın bunları Worker secret olarak da yükler. Webhook sırrı `.env` dosyasına yazılmaz.
 
 ## Bot
 
