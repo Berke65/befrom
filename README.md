@@ -6,7 +6,7 @@ Sonraki fazlarda portföy takibi, gölge portföy ve ağırlıkların `rule_weig
 
 ## Kurulum
 
-Python 3.11 veya üstü ve bir Neon PostgreSQL veritabanı gerekir. SQLite kullanılmaz.
+Python 3.12 ve bir Neon PostgreSQL veritabanı gerekir. SQLite kullanılmaz.
 
 ```bash
 python -m venv .venv

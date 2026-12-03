@@ -5,16 +5,13 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Callable
-from typing import TypeVar
 
 from src.config import RETRY_ATTEMPTS, RETRY_BASE_SECONDS
 
 logger = logging.getLogger(__name__)
 
-T = TypeVar("T")
 
-
-def with_retry(
+def with_retry[T](
     action: Callable[[], T],
     *,
     attempts: int = RETRY_ATTEMPTS,
