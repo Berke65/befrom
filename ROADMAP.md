@@ -1,61 +1,53 @@
-# Yol Haritası
+## Faz 1 doğrulama
+- [x] bist workflow'u yeşil, Telegram mesajı ve sinyal kaydı doğru
+- [x] Çift kayıt koruması (aynı gün ikinci çalışmada sinyal tekrarlanmadı)
+- [ ] crypto: GitHub runner'ları ABD'de, Binance 451 veriyor, BtcTurk
+      INVALID_REQUEST_ERROR. Çözüm: Binance data-api → BtcTurk doğrudan API
+      → CoinGecko sırası + diagnose_sources.yml
+- [ ] evaluate workflow'u yeşil
+- [ ] Neon tablolarını kontrol
 
-## Kararlar
-- Vade: orta vade (1-4 hafta), günlük mum
-- Veritabanı: PostgreSQL (Neon), SQLAlchemy + Alembic
-- Çalıştırma: GitHub Actions (private repo)
-- Bildirim: Telegram
-- Varlıklar: BIST 100 (BIST 30 işaretli), gram gümüş TL, 10 kripto (TRY)
+## Faz 2A: Etkileşim (onaylandı)
+- [ ] Cloudflare Worker: Telegram webhook, butonlara anında cevap,
+      direkt Neon'a yazar. Ağır işler GitHub'da kalır.
+- [ ] Her sinyal butonlu soru: [✅ Aldım] [✏️ Farklı aldım] [❌ Almadım]
+  - Aldım: önerilen fiyat/miktarla portföye eklenir, nakit düşer, stop takibi
+  - Farklı aldım: bot "Kaç lot, hangi fiyattan?" diye sorar
+  - Almadım: kaçırılanlara düşer
+  - Cevapsız: ertesi gün bir hatırlatma, 3 gün sonra "cevapsız"
+- [ ] Karar ne olursa olsun her sinyal gölge portföyde o günkü fiyatla
+      takip edilir, karar sadece etiket
+- [ ] Portföy kararlardan otomatik oluşur, elle işlem ve satış da mümkün
+- [ ] Sabit alt menü: 📊 Portföyüm | 👻 Kaçırdıklarım | 📈 Karne | ➕ İşlem ekle
 
-## Faz 1: Tarama + kayıt + sonuç ölçme ✅
-- [x] Veri çekme (yfinance, ccxt)
-- [x] Göstergeler ve puanlama (ağırlıklar rule_weights tablosunda)
-- [x] Bütçe dağıtımı, lot ve stop hesabı
-- [x] Sonuç ölçme (signal_outcomes)
-- [x] Telegram bildirimi
-- [x] GitHub Actions zamanlaması
+## Faz 2B: Takip ve kıyas (onaylandı)
+- [ ] Gölge portföy
+- [ ] Kaçırdıklarım listesi: "alsaydın şu an +X TL (%Y)", stop olur muydu,
+      toplam kaçırılan getiri
+- [ ] Sinyal detayı: giriş, bugün, en yüksek/en düşük, stop durumu,
+      BIST 100 ve mevduat kıyası
+- [ ] Kıyaslar: BIST 100, mevduat (TCMB EVDS), dolar, gram altın,
+      rastgele seçim
+- [ ] Haftalık karne + "senin seçimlerin vs sistem" (aldıkların vs almadıkların)
+- [ ] Stop uyarıları butonlu: [Sattım] [Tutuyorum]
+- [ ] Bütçeyi varlık sınıflarına böl (hisse %60, kripto %25, gümüş %15)
+- [ ] Gümüş dinamik eşik: tatil boşluğunda gün sayısına göre değerlendir,
+      sabit %8 yerine 20 günlük oynaklığa göre eşik
 
-## Bekleyen kontroller (Faz 1 doğrulama)
-- [ ] bist, crypto, evaluate workflow'ları elle çalıştırıldı, üçü de yeşil
-- [ ] Telegram mesajı geldi, lot ve tutarlar mantıklı
-- [ ] Neon'da price_history dolu, signals.indicators_snapshot değerlerle dolu,
-      run_logs kayıtları var
-- [ ] Aynı workflow art arda iki kez çalıştırıldı, çift kayıt oluşmadı
-
-## Faz 1.5: Güvenilirlik katmanı ✅
-- [x] healthchecks.io: her çalışma sonunda ping, gelmezse uyarı
-- [x] Veri doğrulama: sıfır/boş/negatif fiyat, güncel tarih kontrolü
-- [x] BIST %10 kontrolü: daha büyük sıçrama = veri hatası veya
-      bedelsiz/bölünme, sinyal dışı
-- [x] Sadece kapanmış mum kullanımı
-- [x] Binance - BtcTurk fiyat karşılaştırması (%1 üstü fark uyarısı)
-- [x] Unique kısıtlar ile çift kayıt önleme
-- [x] pytest testleri (puanlama, bütçe, lot, doğrulama)
-- [x] ruff + otomatik test (geçmezse tarama çalışmaz)
-- [x] Telegram mesajına sistem sağlık özeti
-
-## Faz 2: Portföy + gölge portföy
-- [ ] Gerçek portföy (Telegram komutlarıyla ekle/sat)
-- [ ] Gölge portföy ("alsaydım ne olurdu")
-- [ ] Kıyas: BIST 100, mevduat (TCMB EVDS), dolar, altın
-- [ ] Rastgele kıyas portföyü (her öneride aynı evrenden rastgele 5)
-- [ ] Haftalık karne (pazar): tutma oranı, ortalama getiri,
-      kıyas ve rastgele seçime göre durum, en kötü öneri
-- [ ] Haftalık pg_dump yedeği
-- [ ] Sentry (isteğe bağlı)
+## Faz 2C: Güvenlik ağı
+- [ ] Haftalık şifreli pg_dump yedeği
 
 ## Faz 3: Öğrenme
-- [ ] Geriye dönük test (backtesting.py / vectorbt)
-- [ ] Komisyon ve alış-satış farkı dahil
-- [ ] Hayatta kalan yanılgısı notu (bugünkü endeks listesiyle test)
-- [ ] rule_weights otomatik güncelleme
-      (en az 50-100 tamamlanmış sonuç olmadan değişmesin)
-- [ ] Eğitim/test verisi ayrımı, aşırı uyum kontrolü
+- [ ] Piyasadan öğrenme: tüm sinyallerin sonuçlarıyla kural ağırlıkları
+      (kullanıcının kararları bu hesabı etkilemez)
+- [ ] Geriye dönük test, komisyon dahil, hayatta kalan yanılgısı notu
+- [ ] En az 50-100 tamamlanmış sonuç olmadan ağırlık değişmez
+- [ ] Sonra: kullanıcıdan öğrenme (tercihlere göre sıralama)
 
-## Faz 4: Panel + model
-- [ ] Streamlit panel
-- [ ] scikit-learn / LightGBM modeli
+## Faz 4: Panel
+- [ ] Telegram Mini App (Cloudflare'de ücretsiz), Streamlit yerine
 
-## Kullanım kuralı
-- İlk 4-8 hafta gerçek para yok, sadece izleme
-- Öneriler yatırım tavsiyesi değildir, son karar her zaman bende
+## Teknik notlar
+- pandas-ta beta, sorun çıkarsa göstergeleri kendi koduna taşı
+- GitHub runner'ları ABD'de: konum kısıtlı API'leri yerelde değil
+  Actions'ta test et
