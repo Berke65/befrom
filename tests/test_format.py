@@ -1,0 +1,139 @@
+"""Telegram metni, sembol eşlemesi ve fiyat çerçevesi."""
+
+import csv
+from datetime import datetime
+from decimal import Decimal
+
+import pandas as pd
+from src.config import TELEGRAM_MAX_CHARS, assets_csv_path
+from src.data.seed import to_storage_symbol
+from src.data.stocks import candles_from_ohlcv_frame, extract_symbol_frame
+from src.notify.telegram import (
+    SignalLine,
+    build_scan_message,
+    fmt_try,
+    split_message,
+)
+
+
+def test_money_format_matches_turkish_grouping() -> None:
+    assert fmt_try(Decimal("50000")) == "50.000 TL"
+    assert fmt_try(Decimal("9992.50")) == "9.992,50 TL"
+    assert fmt_try(Decimal("1250")) == "1.250 TL"
+
+
+def test_empty_scan_message_is_short() -> None:
+    text = build_scan_message(
+        title="BIST",
+        when=datetime(2026, 12, 3, 18, 30),
+        budget=Decimal("50000"),
+        lines=[],
+        skipped_short=0,
+        errors=[],
+    )
+    assert "Bugün kriterlere uyan fırsat yok." in text
+    assert "Yatırım tavsiyesi değildir." in text
+
+
+def test_scan_message_lists_lot_stop_and_reason() -> None:
+    text = build_scan_message(
+        title="BIST",
+        when=datetime(2026, 12, 3, 18, 30),
+        budget=Decimal("50000"),
+        lines=[
+            SignalLine(
+                symbol="THYAO.IS",
+                asset_type="stock",
+                score=Decimal("7"),
+                price=Decimal("285.50"),
+                quantity=Decimal("35"),
+                spent_try=Decimal("9992"),
+                stop_price=Decimal("268.20"),
+                rules=["trend_up", "pullback_sma50", "macd_cross_up"],
+            )
+        ],
+        skipped_short=0,
+        errors=[],
+    )
+    assert "1) THYAO | Puan 7" in text
+    assert "Fiyat: 285,50 TL | Öneri: 35 lot (9.992 TL)" in text
+    assert "Stop: 268,20 TL" in text
+    assert "Yükselen trend, SMA50'ye geri çekilme, MACD kesişimi" in text
+    assert "Toplam: 9.992 TL | Kalan: 40.008 TL" in text
+
+
+def test_long_message_is_split_on_the_telegram_limit() -> None:
+    parts = split_message("satır\n" * 3000, limit=TELEGRAM_MAX_CHARS)
+    assert len(parts) > 1
+    assert all(len(part) <= TELEGRAM_MAX_CHARS for part in parts)
+    assert "satır" in "".join(parts)
+
+
+def test_symbol_mapping() -> None:
+    assert to_storage_symbol("THYAO", "stock") == "THYAO.IS"
+    assert to_storage_symbol("BTC", "crypto") == "BTC/TRY"
+    assert to_storage_symbol("USDTRY", "commodity") == "USDTRY=X"
+    assert to_storage_symbol("SI=F", "commodity") == "SI=F"
+    assert to_storage_symbol("XAG_GRAM", "commodity") == "XAG_GRAM"
+    assert to_storage_symbol("XU100", "stock") == "XU100.IS"
+
+
+def test_asset_universe_counts() -> None:
+    with assets_csv_path().open(encoding="utf-8", newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    stocks = [row for row in rows if row["tür"] == "stock" and row["kod"] != "XU100"]
+    assert len(stocks) == 100
+    assert sum(row["endeks_bist100"] == "1" for row in stocks) == 100
+    bist30 = [row for row in stocks if row["endeks_bist30"] == "1"]
+    assert len(bist30) == 30
+    assert {row["kod"] for row in rows if row["tür"] == "crypto"} == {
+        "BTC",
+        "ETH",
+        "SOL",
+        "AVAX",
+        "XRP",
+        "BNB",
+        "ADA",
+        "LINK",
+        "DOT",
+        "DOGE",
+    }
+    assert any(row["kod"] == "XAG_GRAM" and row["aktif"] == "1" for row in rows)
+
+
+def test_flat_and_batched_yahoo_frames() -> None:
+    index = pd.to_datetime(["2026-01-01", "2026-01-02"])
+    flat = pd.DataFrame(
+        {
+            "Open": [1.0, 2.0],
+            "High": [1.5, 2.5],
+            "Low": [0.5, 1.5],
+            "Close": [1.2, 2.2],
+            "Volume": [10, 20],
+        },
+        index=index,
+    )
+    candles = candles_from_ohlcv_frame(flat)
+    assert len(candles) == 2
+    assert candles[1].close == Decimal("2.20000000")
+
+    columns = pd.MultiIndex.from_product(
+        [["THYAO.IS"], ["Open", "High", "Low", "Close", "Volume"]]
+    )
+    batched = pd.DataFrame(
+        [[1.0, 1.5, 0.5, 1.2, 10], [2.0, 2.5, 1.5, 2.2, 20]],
+        index=index,
+        columns=columns,
+    )
+    extracted = candles_from_ohlcv_frame(extract_symbol_frame(batched, "THYAO.IS"))
+    assert extracted[0].open == Decimal("1.00000000")
+
+    flipped = pd.DataFrame(
+        [[1.0, 1.5, 0.5, 1.2, 10]],
+        index=index[:1],
+        columns=pd.MultiIndex.from_product(
+            [["Open", "High", "Low", "Close", "Volume"], ["GARAN.IS"]]
+        ),
+    )
+    garan = candles_from_ohlcv_frame(extract_symbol_frame(flipped, "GARAN.IS"))
+    assert garan[0].close == Decimal("1.20000000")

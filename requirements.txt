@@ -1,0 +1,12 @@
+sqlalchemy>=2.0.36,<3
+alembic>=1.14,<2
+psycopg[binary]>=3.2,<4
+yfinance>=0.2.54,<1
+ccxt>=4.4,<5
+pandas>=2.2,<3
+pandas-ta>=0.3.14b1
+requests>=2.32,<3
+python-dotenv>=1.0,<2
+holidays>=0.60,<1
+pytest>=8.3,<9
+ruff>=0.8,<1

@@ -1,0 +1,343 @@
+"""Tüm kalıcı okuma ve yazma bu katmandan geçer."""
+
+from __future__ import annotations
+
+from datetime import UTC, date, datetime
+from decimal import Decimal
+
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.orm import Session, selectinload
+
+from src.data.types import Candle
+from src.db.models import (
+    Asset,
+    AssetType,
+    DataQualityIssue,
+    PriceHistory,
+    RuleWeight,
+    RunLog,
+    Signal,
+    SignalOutcome,
+)
+
+_PRICE_CHUNK = 500
+
+
+def utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+def asset_type_value(asset_type: AssetType | str) -> str:
+    if isinstance(asset_type, AssetType):
+        return asset_type.value
+    return str(asset_type)
+
+
+class Repository:
+    def __init__(self, session: Session) -> None:
+        self.session = session
+
+    def upsert_asset(
+        self,
+        *,
+        symbol: str,
+        name: str,
+        asset_type: AssetType,
+        is_bist30: bool,
+        is_bist100: bool,
+        is_active: bool,
+        is_benchmark: bool,
+    ) -> Asset:
+        existing = self.session.scalar(select(Asset).where(Asset.symbol == symbol))
+        if existing is not None:
+            existing.name = name
+            existing.asset_type = asset_type
+            existing.is_bist30 = is_bist30
+            existing.is_bist100 = is_bist100
+            existing.is_active = is_active
+            existing.is_benchmark = is_benchmark
+            return existing
+        asset = Asset(
+            symbol=symbol,
+            name=name,
+            asset_type=asset_type,
+            is_bist30=is_bist30,
+            is_bist100=is_bist100,
+            is_active=is_active,
+            is_benchmark=is_benchmark,
+            created_at=utcnow(),
+        )
+        self.session.add(asset)
+        self.session.flush()
+        return asset
+
+    def list_active(self, asset_types: list[str]) -> list[Asset]:
+        types = [AssetType(value) for value in asset_types]
+        stmt = (
+            select(Asset)
+            .where(Asset.is_active.is_(True), Asset.asset_type.in_(types))
+            .order_by(Asset.symbol)
+        )
+        return list(self.session.scalars(stmt).all())
+
+    def list_benchmarks(self) -> list[Asset]:
+        stmt = select(Asset).where(Asset.is_benchmark.is_(True)).order_by(Asset.symbol)
+        return list(self.session.scalars(stmt).all())
+
+    def get_by_symbol(self, symbol: str) -> Asset | None:
+        return self.session.scalar(select(Asset).where(Asset.symbol == symbol))
+
+    def get_by_ids(self, asset_ids: list[int]) -> list[Asset]:
+        if not asset_ids:
+            return []
+        stmt = select(Asset).where(Asset.id.in_(asset_ids)).order_by(Asset.symbol)
+        return list(self.session.scalars(stmt).all())
+
+    def ensure_rule_weight(
+        self, rule_name: str, asset_type: AssetType, weight: Decimal
+    ) -> None:
+        """Var olan satırı değiştirmez. Faz 3 güncellemeleri korunur."""
+        stmt = select(RuleWeight.id).where(
+            RuleWeight.rule_name == rule_name,
+            RuleWeight.asset_type == asset_type,
+        )
+        if self.session.scalar(stmt) is not None:
+            return
+        self.session.add(
+            RuleWeight(
+                rule_name=rule_name,
+                asset_type=asset_type,
+                weight=weight,
+                hit_rate=None,
+                sample_size=0,
+                updated_at=utcnow(),
+            )
+        )
+
+    def get_weights(self, asset_type: str) -> dict[str, Decimal]:
+        stmt = select(RuleWeight).where(RuleWeight.asset_type == AssetType(asset_type))
+        rows = self.session.scalars(stmt).all()
+        return {row.rule_name: Decimal(row.weight) for row in rows}
+
+    def upsert_prices(self, asset_id: int, candles: list[Candle]) -> int:
+        if not candles:
+            return 0
+        table = PriceHistory.__table__
+        for start in range(0, len(candles), _PRICE_CHUNK):
+            chunk = candles[start : start + _PRICE_CHUNK]
+            rows = [
+                {
+                    "asset_id": asset_id,
+                    "date": candle.date,
+                    "open": candle.open,
+                    "high": candle.high,
+                    "low": candle.low,
+                    "close": candle.close,
+                    "volume": candle.volume,
+                }
+                for candle in chunk
+            ]
+            stmt = pg_insert(table).values(rows)
+            stmt = stmt.on_conflict_do_update(
+                index_elements=["asset_id", "date"],
+                set_={
+                    "open": stmt.excluded.open,
+                    "high": stmt.excluded.high,
+                    "low": stmt.excluded.low,
+                    "close": stmt.excluded.close,
+                    "volume": stmt.excluded.volume,
+                },
+            )
+            self.session.execute(stmt)
+        return len(candles)
+
+    def get_prices(self, asset_id: int) -> list[Candle]:
+        stmt = (
+            select(PriceHistory)
+            .where(PriceHistory.asset_id == asset_id)
+            .order_by(PriceHistory.date)
+        )
+        rows = self.session.scalars(stmt).all()
+        return [
+            Candle(
+                date=row.date,
+                open=Decimal(row.open),
+                high=Decimal(row.high),
+                low=Decimal(row.low),
+                close=Decimal(row.close),
+                volume=Decimal(row.volume),
+            )
+            for row in rows
+        ]
+
+    def has_recent_signal(self, asset_id: int, since: date) -> bool:
+        stmt = (
+            select(Signal.id)
+            .where(Signal.asset_id == asset_id, Signal.signal_date >= since)
+            .limit(1)
+        )
+        return self.session.scalar(stmt) is not None
+
+    def create_signal(
+        self,
+        *,
+        asset_id: int,
+        signal_date: date,
+        price: Decimal,
+        total_score: Decimal,
+        triggered_rules: list[dict],
+        indicators_snapshot: dict,
+        suggested_amount_try: Decimal,
+        suggested_quantity: Decimal,
+        suggested_stop_price: Decimal,
+    ) -> bool:
+        """Aynı gün tekrar yazılmaz. True yeni satır demektir."""
+        table = Signal.__table__
+        stmt = (
+            pg_insert(table)
+            .values(
+                asset_id=asset_id,
+                signal_date=signal_date,
+                price=price,
+                total_score=total_score,
+                triggered_rules=triggered_rules,
+                indicators_snapshot=indicators_snapshot,
+                suggested_amount_try=suggested_amount_try,
+                suggested_quantity=suggested_quantity,
+                suggested_stop_price=suggested_stop_price,
+                created_at=utcnow(),
+            )
+            .on_conflict_do_nothing(index_elements=["asset_id", "signal_date"])
+            .returning(table.c.id)
+        )
+        return self.session.execute(stmt).scalar_one_or_none() is not None
+
+    def list_signals(self) -> list[Signal]:
+        stmt = (
+            select(Signal)
+            .options(selectinload(Signal.asset), selectinload(Signal.outcomes))
+            .order_by(Signal.signal_date, Signal.id)
+        )
+        return list(self.session.scalars(stmt).unique().all())
+
+    def outcome_exists(self, signal_id: int, horizon_days: int) -> bool:
+        stmt = (
+            select(SignalOutcome.id)
+            .where(
+                SignalOutcome.signal_id == signal_id,
+                SignalOutcome.horizon_days == horizon_days,
+            )
+            .limit(1)
+        )
+        return self.session.scalar(stmt) is not None
+
+    def add_outcome(
+        self,
+        *,
+        signal_id: int,
+        horizon_days: int,
+        evaluated_at: datetime,
+        price_at_horizon: Decimal,
+        return_pct: Decimal,
+        max_gain_pct: Decimal,
+        max_drawdown_pct: Decimal,
+        benchmark_return_pct: Decimal | None,
+        is_success: bool,
+    ) -> bool:
+        table = SignalOutcome.__table__
+        stmt = (
+            pg_insert(table)
+            .values(
+                signal_id=signal_id,
+                horizon_days=horizon_days,
+                evaluated_at=evaluated_at,
+                price_at_horizon=price_at_horizon,
+                return_pct=return_pct,
+                max_gain_pct=max_gain_pct,
+                max_drawdown_pct=max_drawdown_pct,
+                benchmark_return_pct=benchmark_return_pct,
+                is_success=is_success,
+            )
+            .on_conflict_do_nothing(index_elements=["signal_id", "horizon_days"])
+            .returning(table.c.id)
+        )
+        return self.session.execute(stmt).scalar_one_or_none() is not None
+
+    def add_quality_issue(
+        self,
+        *,
+        asset_id: int,
+        issue_date: date,
+        issue_type: str,
+        details: dict,
+        excluded_until: date | None,
+    ) -> None:
+        table = DataQualityIssue.__table__
+        stmt = (
+            pg_insert(table)
+            .values(
+                asset_id=asset_id,
+                issue_date=issue_date,
+                issue_type=issue_type,
+                details=details,
+                excluded_until=excluded_until,
+                created_at=utcnow(),
+            )
+            .on_conflict_do_nothing(index_elements=["asset_id", "issue_date", "issue_type"])
+        )
+        self.session.execute(stmt)
+
+    def is_signal_blocked(self, asset_id: int, today: date) -> bool:
+        stmt = (
+            select(DataQualityIssue.id)
+            .where(
+                DataQualityIssue.asset_id == asset_id,
+                DataQualityIssue.excluded_until.is_not(None),
+                DataQualityIssue.excluded_until >= today,
+            )
+            .limit(1)
+        )
+        return self.session.scalar(stmt) is not None
+
+    def exclusion_until(self, asset_id: int, today: date) -> date | None:
+        stmt = (
+            select(DataQualityIssue.excluded_until)
+            .where(
+                DataQualityIssue.asset_id == asset_id,
+                DataQualityIssue.excluded_until.is_not(None),
+                DataQualityIssue.excluded_until >= today,
+            )
+            .order_by(DataQualityIssue.excluded_until.desc())
+            .limit(1)
+        )
+        return self.session.scalar(stmt)
+
+    def start_run(self, run_type: str) -> RunLog:
+        run = RunLog(
+            run_type=run_type,
+            started_at=utcnow(),
+            finished_at=None,
+            status="running",
+            assets_scanned=0,
+            signals_created=0,
+            errors=[],
+        )
+        self.session.add(run)
+        self.session.flush()
+        return run
+
+    def finish_run(
+        self,
+        run: RunLog,
+        *,
+        status: str,
+        assets_scanned: int,
+        signals_created: int,
+        errors: list[dict],
+    ) -> None:
+        run.finished_at = utcnow()
+        run.status = status
+        run.assets_scanned = assets_scanned
+        run.signals_created = signals_created
+        run.errors = errors

@@ -1,0 +1,115 @@
+kod,ad,tür,endeks_bist30,endeks_bist100,aktif
+AEFES,Anadolu Efes,stock,1,1,1
+AGHOL,Anadolu Grubu Holding,stock,0,1,1
+AHGAZ,Ahlatcı Doğalgaz,stock,0,1,1
+AKBNK,Akbank,stock,1,1,1
+AKCNS,Akçansa,stock,0,1,1
+AKFYE,Akfen Yenilenebilir Enerji,stock,0,1,1
+AKSA,Aksa Akrilik,stock,0,1,1
+AKSEN,Aksa Enerji,stock,0,1,1
+ALARK,Alarko Holding,stock,0,1,1
+ALBRK,Albaraka Türk,stock,0,1,1
+ALTNY,Altınay Savunma,stock,0,1,1
+ANHYT,Anadolu Hayat Emeklilik,stock,0,1,1
+ANSGR,Anadolu Sigorta,stock,0,1,1
+ARCLK,Arçelik,stock,0,1,1
+ASELS,Aselsan,stock,1,1,1
+ASTOR,Astor Enerji,stock,1,1,1
+AYGAZ,Aygaz,stock,0,1,1
+BERA,Bera Holding,stock,0,1,1
+BIMAS,BİM Mağazalar,stock,1,1,1
+BINHO,1000 Yatırımlar Holding,stock,0,1,1
+BRSAN,Borusan Boru,stock,0,1,1
+BRYAT,Borusan Yatırım,stock,0,1,1
+BTCIM,Batıçim,stock,0,1,1
+CANTE,Çan2 Termik,stock,0,1,1
+CCOLA,Coca-Cola İçecek,stock,0,1,1
+CIMSA,Çimsa,stock,0,1,1
+CVKMD,CVK Maden,stock,0,1,1
+CWENE,CW Enerji,stock,0,1,1
+DOAS,Doğuş Otomotiv,stock,0,1,1
+DOHOL,Doğan Holding,stock,0,1,1
+ECILC,Eczacıbaşı İlaç,stock,0,1,1
+ECZYT,Eczacıbaşı Yatırım,stock,0,1,1
+EGEEN,Ege Endüstri,stock,0,1,1
+EGGUB,Ege Gübre,stock,0,1,1
+EKGYO,Emlak Konut GYO,stock,1,1,1
+ENERY,Enerya Enerji,stock,0,1,1
+ENJSA,Enerjisa Enerji,stock,0,1,1
+ENKAI,Enka İnşaat,stock,1,1,1
+ENTRA,IC Enterra,stock,0,1,1
+EREGL,Ereğli Demir Çelik,stock,1,1,1
+EUREN,Europen Endüstri,stock,0,1,1
+FENER,Fenerbahçe Futbol,stock,0,1,1
+FROTO,Ford Otosan,stock,1,1,1
+GARAN,Garanti BBVA,stock,1,1,1
+GLRMK,Gülermak,stock,0,1,1
+GLYHO,Global Yatırım Holding,stock,0,1,1
+GRSEL,Gür-Sel,stock,0,1,1
+GUBRF,Gübre Fabrikaları,stock,1,1,1
+GWIND,Galata Wind,stock,0,1,1
+HALKB,Halkbank,stock,0,1,1
+HEKTS,Hektaş,stock,0,1,1
+ISCTR,İş Bankası (C),stock,1,1,1
+ISDMR,İskenderun Demir Çelik,stock,0,1,1
+ISMEN,İş Yatırım,stock,0,1,1
+KARSN,Karsan,stock,0,1,1
+KATMR,Katmerciler,stock,0,1,1
+KCAER,Kocaer Çelik,stock,0,1,1
+KCHOL,Koç Holding,stock,1,1,1
+KORDS,Kordsa,stock,0,1,1
+KRDMD,Kardemir (D),stock,1,1,1
+LMKDC,Limak Doğu Anadolu Çimento,stock,0,1,1
+MAVI,Mavi,stock,0,1,1
+MGROS,Migros,stock,1,1,1
+MPARK,MLP Sağlık,stock,0,1,1
+OBAMS,Oba Makarna,stock,0,1,1
+ODAS,Odaş Elektrik,stock,0,1,1
+OTKAR,Otokar,stock,0,1,1
+OYAKC,OYAK Çimento,stock,0,1,1
+PAHOL,Pasifik Holding,stock,0,1,1
+PETKM,Petkim,stock,1,1,1
+PGSUS,Pegasus,stock,1,1,1
+RGYAS,Rönesans Gayrimenkul,stock,0,1,1
+RYSAS,Reysaş Lojistik,stock,0,1,1
+SAHOL,Sabancı Holding,stock,1,1,1
+SASA,Sasa Polyester,stock,1,1,1
+SISE,Şişecam,stock,1,1,1
+SNGYO,Sinpaş GYO,stock,0,1,1
+SOKM,Şok Marketler,stock,0,1,1
+TABGD,TAB Gıda,stock,0,1,1
+TAVHL,TAV Havalimanları,stock,1,1,1
+TCELL,Turkcell,stock,1,1,1
+TCKRC,Kıraç Galvaniz,stock,0,1,1
+THYAO,Türk Hava Yolları,stock,1,1,1
+TKFEN,Tekfen Holding,stock,0,1,1
+TOASO,Tofaş,stock,1,1,1
+TRALT,Türk Altın İşletmeleri,stock,1,1,1
+TRENJ,TR Doğal Enerji,stock,0,1,1
+TRGYO,Torunlar GYO,stock,0,1,1
+TRMET,TR Anadolu Metal,stock,1,1,1
+TSKB,TSKB,stock,0,1,1
+TTKOM,Türk Telekom,stock,1,1,1
+TTRAK,Türk Traktör,stock,0,1,1
+TUKAS,Tukaş,stock,0,1,1
+TUPRS,Tüpraş,stock,1,1,1
+TURSG,Türkiye Sigorta,stock,0,1,1
+ULKER,Ülker,stock,0,1,1
+VAKBN,VakıfBank,stock,1,1,1
+VESTL,Vestel,stock,0,1,1
+YKBNK,Yapı Kredi Bankası,stock,1,1,1
+ZOREN,Zorlu Enerji,stock,0,1,1
+XAG_GRAM,Gram Gümüş,commodity,0,0,1
+XU100,BIST 100 Endeksi,stock,0,0,0
+USDTRY,Amerikan Doları,commodity,0,0,0
+SI=F,Gümüş Vadeli Ons,commodity,0,0,0
+BTC,Bitcoin,crypto,0,0,1
+ETH,Ethereum,crypto,0,0,1
+SOL,Solana,crypto,0,0,1
+AVAX,Avalanche,crypto,0,0,1
+XRP,XRP,crypto,0,0,1
+BNB,BNB,crypto,0,0,1
+ADA,Cardano,crypto,0,0,1
+LINK,Chainlink,crypto,0,0,1
+DOT,Polkadot,crypto,0,0,1
+DOGE,Dogecoin,crypto,0,0,1

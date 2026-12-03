@@ -1,0 +1,182 @@
+"""Faz 1 tabloları. Zaman damgaları UTC, mum tarihi İstanbul seans günüdür."""
+
+from __future__ import annotations
+
+import enum
+from datetime import date, datetime
+from decimal import Decimal
+
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    Date,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Index,
+    Integer,
+    Numeric,
+    String,
+    UniqueConstraint,
+    func,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class AssetType(str, enum.Enum):  # noqa: UP042
+    stock = "stock"
+    crypto = "crypto"
+    commodity = "commodity"
+
+
+def _asset_type_enum() -> Enum:
+    return Enum(
+        AssetType,
+        name="asset_type",
+        native_enum=True,
+        values_callable=lambda enum_cls: [item.value for item in enum_cls],
+    )
+
+
+class Asset(Base):
+    __tablename__ = "assets"
+    __table_args__ = (Index("ix_assets_type_active", "asset_type", "is_active"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    symbol: Mapped[str] = mapped_column(String(32), unique=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    asset_type: Mapped[AssetType] = mapped_column(_asset_type_enum(), nullable=False)
+    is_bist30: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_bist100: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    is_benchmark: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    prices: Mapped[list[PriceHistory]] = relationship(back_populates="asset")
+    signals: Mapped[list[Signal]] = relationship(back_populates="asset")
+
+
+class PriceHistory(Base):
+    """Günlük mum. date, Europe/Istanbul takvim günüdür; saat içermez."""
+
+    __tablename__ = "price_history"
+
+    asset_id: Mapped[int] = mapped_column(
+        ForeignKey("assets.id", ondelete="CASCADE"), primary_key=True
+    )
+    date: Mapped[date] = mapped_column(Date, primary_key=True)
+    open: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=False)
+    high: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=False)
+    low: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=False)
+    close: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=False)
+    volume: Mapped[Decimal] = mapped_column(Numeric(24, 4), nullable=False)
+
+    asset: Mapped[Asset] = relationship(back_populates="prices")
+
+
+class RuleWeight(Base):
+    __tablename__ = "rule_weights"
+    __table_args__ = (
+        UniqueConstraint("rule_name", "asset_type", name="uq_rule_weights_rule_type"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    rule_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    asset_type: Mapped[AssetType] = mapped_column(_asset_type_enum(), nullable=False)
+    weight: Mapped[Decimal] = mapped_column(Numeric(6, 2), nullable=False)
+    hit_rate: Mapped[Decimal | None] = mapped_column(Numeric(7, 4))
+    sample_size: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class Signal(Base):
+    __tablename__ = "signals"
+    __table_args__ = (
+        UniqueConstraint("asset_id", "signal_date", name="uq_signals_asset_date"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id"), nullable=False)
+    signal_date: Mapped[date] = mapped_column(Date, nullable=False)
+    price: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=False)
+    total_score: Mapped[Decimal] = mapped_column(Numeric(6, 2), nullable=False)
+    triggered_rules: Mapped[list] = mapped_column(JSONB, nullable=False)
+    indicators_snapshot: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    suggested_amount_try: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
+    suggested_quantity: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=False)
+    suggested_stop_price: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    asset: Mapped[Asset] = relationship(back_populates="signals")
+    outcomes: Mapped[list[SignalOutcome]] = relationship(
+        back_populates="signal", cascade="all, delete-orphan"
+    )
+
+
+class SignalOutcome(Base):
+    __tablename__ = "signal_outcomes"
+    __table_args__ = (
+        UniqueConstraint("signal_id", "horizon_days", name="uq_outcomes_signal_horizon"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    signal_id: Mapped[int] = mapped_column(
+        ForeignKey("signals.id", ondelete="CASCADE"), nullable=False
+    )
+    horizon_days: Mapped[int] = mapped_column(Integer, nullable=False)
+    evaluated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    price_at_horizon: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=False)
+    return_pct: Mapped[Decimal] = mapped_column(Numeric(10, 4), nullable=False)
+    max_gain_pct: Mapped[Decimal] = mapped_column(Numeric(10, 4), nullable=False)
+    max_drawdown_pct: Mapped[Decimal] = mapped_column(Numeric(10, 4), nullable=False)
+    benchmark_return_pct: Mapped[Decimal | None] = mapped_column(Numeric(10, 4))
+    is_success: Mapped[bool] = mapped_column(Boolean, nullable=False)
+
+    signal: Mapped[Signal] = relationship(back_populates="outcomes")
+
+
+class RunLog(Base):
+    __tablename__ = "run_logs"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    run_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    assets_scanned: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    signals_created: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    errors: Mapped[list] = mapped_column(JSONB, nullable=False)
+
+
+class DataQualityIssue(Base):
+    __tablename__ = "data_quality_issues"
+    __table_args__ = (
+        UniqueConstraint(
+            "asset_id",
+            "issue_date",
+            "issue_type",
+            name="uq_quality_asset_date_type",
+        ),
+        Index("ix_quality_asset_until", "asset_id", "excluded_until"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id"), nullable=False)
+    issue_date: Mapped[date] = mapped_column(Date, nullable=False)
+    issue_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    details: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    excluded_until: Mapped[date | None] = mapped_column(Date)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )

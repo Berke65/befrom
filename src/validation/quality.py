@@ -1,0 +1,165 @@
+"""Puanlamadan önce fiyat, tarih ve sıçrama kontrolü."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+
+from src.config import (
+    CRYPTO_JUMP_LIMIT,
+    SILVER_JUMP_LIMIT,
+    STOCK_JUMP_LIMIT,
+    SUSPICIOUS_EXCLUSION_SESSIONS,
+    TIMEZONE,
+)
+from src.data.types import Candle
+from src.validation.calendar import add_sessions, session_date
+
+
+@dataclass(frozen=True)
+class QualityIssue:
+    issue_type: str
+    issue_date: date
+    details: dict
+    excluded_until: date | None
+
+
+def _jump_limit(asset_type: str) -> Decimal:
+    if asset_type == "crypto":
+        return CRYPTO_JUMP_LIMIT
+    if asset_type == "commodity":
+        return SILVER_JUMP_LIMIT
+    return STOCK_JUMP_LIMIT
+
+
+def exclusion_until(issue_date: date, asset_type: str) -> date:
+    """Şüpheli gün ve sonraki 5 işlem günü. Kripto için 5 takvim günü."""
+    if asset_type == "crypto":
+        return issue_date + timedelta(days=SUSPICIOUS_EXCLUSION_SESSIONS)
+    return add_sessions(issue_date, SUSPICIOUS_EXCLUSION_SESSIONS)
+
+
+def _bad_price(value: Decimal) -> bool:
+    if value.is_nan():
+        return True
+    return value <= 0
+
+
+def _local_today(now: datetime) -> date:
+    if now.tzinfo is None:
+        return now.replace(tzinfo=TIMEZONE).date()
+    return now.astimezone(TIMEZONE).date()
+
+
+def inspect_candles(
+    candles: list[Candle],
+    *,
+    asset_type: str,
+    now: datetime,
+) -> list[QualityIssue]:
+    """Son kapanmış seri puanlanabilir mi? Boş liste sorun yok demek değildir."""
+    today = _local_today(now)
+    issues: list[QualityIssue] = []
+    for candle in candles:
+        if any(_bad_price(value) for value in (candle.open, candle.high, candle.low, candle.close)):
+            issues.append(
+                QualityIssue(
+                    issue_type="invalid_price",
+                    issue_date=candle.date,
+                    details={"date": candle.date.isoformat()},
+                    excluded_until=today,
+                )
+            )
+            break
+
+    if not candles:
+        issues.append(
+            QualityIssue(
+                issue_type="stale_date",
+                issue_date=today,
+                details={"last": None, "expected": None},
+                excluded_until=today,
+            )
+        )
+        return issues
+
+    last = candles[-1].date
+    if asset_type == "crypto":
+        oldest = today - timedelta(days=1)
+        newest = today
+    else:
+        oldest = session_date(now)
+        newest = oldest
+    if last < oldest or last > newest:
+        issues.append(
+            QualityIssue(
+                issue_type="stale_date",
+                issue_date=last,
+                details={"last": last.isoformat(), "expected": newest.isoformat()},
+                excluded_until=today,
+            )
+        )
+
+    limit = _jump_limit(asset_type)
+    for previous, current in zip(candles, candles[1:], strict=False):
+        if previous.close <= 0 or current.close <= 0 or previous.close.is_nan() or current.close.is_nan():
+            continue
+        change = abs(current.close / previous.close - 1)
+        if change <= limit:
+            continue
+        until = exclusion_until(current.date, asset_type)
+        if until < today:
+            continue
+        issues.append(
+            QualityIssue(
+                issue_type="suspicious_move",
+                issue_date=current.date,
+                details={
+                    "previous_close": float(previous.close),
+                    "close": float(current.close),
+                    "change_pct": float((change * 100).quantize(Decimal("0.01"))),
+                },
+                excluded_until=until,
+            )
+        )
+    return issues
+
+
+def divergence_issue(
+    *,
+    issue_date: date,
+    binance_close: Decimal,
+    btcturk_close: Decimal,
+    gap: Decimal,
+) -> QualityIssue:
+    return QualityIssue(
+        issue_type="price_divergence",
+        issue_date=issue_date,
+        details={
+            "binance_close": float(binance_close),
+            "btcturk_close": float(btcturk_close),
+            "gap_pct": float((gap * 100).quantize(Decimal("0.01"))),
+        },
+        excluded_until=None,
+    )
+
+
+def _pct_text(value: object) -> str:
+    number = Decimal(str(value)).quantize(Decimal("0.01"))
+    return f"{number}".replace(".", ",")
+
+
+def describe(issue: QualityIssue) -> str:
+    if issue.issue_type == "invalid_price":
+        return "fiyat sıfır, boş veya negatif"
+    if issue.issue_type == "stale_date":
+        last = issue.details.get("last") or "yok"
+        expected = issue.details.get("expected") or "yok"
+        return f"son veri {last}, beklenen {expected}"
+    if issue.issue_type == "suspicious_move":
+        until = issue.excluded_until.strftime("%d.%m.%Y") if issue.excluded_until else ""
+        return f"kapanış %{_pct_text(issue.details['change_pct'])} değişti, {until} tarihine kadar sinyal yok"
+    if issue.issue_type == "price_divergence":
+        return f"Binance ve BtcTurk kapanışı %{_pct_text(issue.details['gap_pct'])} ayrıştı"
+    return issue.issue_type

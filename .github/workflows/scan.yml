@@ -1,0 +1,130 @@
+name: Tarama
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Çalışma modu
+        required: true
+        type: choice
+        options:
+          - bist
+          - crypto
+          - evaluate
+          - all
+        default: all
+  schedule:
+    # BIST + gümüş: hafta içi 18:30 TR
+    - cron: "30 15 * * 1-5"
+    # Kripto: her gün 09:00 ve 21:00 TR
+    - cron: "0 6 * * *"
+    - cron: "0 18 * * *"
+    # Sonuç ölçme: her gün 19:00 TR
+    - cron: "0 16 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Bağımlılıklar
+        run: pip install -r requirements.txt
+
+      - name: Ruff
+        run: ruff check src tests
+
+      - name: Pytest
+        run: pytest
+
+  scan:
+    needs: test
+    if: success()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Bağımlılıklar
+        run: pip install -r requirements.txt
+
+      - name: Mod
+        id: mode
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "mode=${{ inputs.mode }}" >> "$GITHUB_OUTPUT"
+          else
+            case "${{ github.event.schedule }}" in
+              "30 15 * * 1-5") echo "mode=bist" >> "$GITHUB_OUTPUT" ;;
+              "0 6 * * *"|"0 18 * * *") echo "mode=crypto" >> "$GITHUB_OUTPUT" ;;
+              "0 16 * * *") echo "mode=evaluate" >> "$GITHUB_OUTPUT" ;;
+              *) echo "mode=all" >> "$GITHUB_OUTPUT" ;;
+            esac
+          fi
+
+      - name: Migration
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: alembic upgrade head
+
+      - name: Çalıştır
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          BUDGET_TRY: ${{ secrets.BUDGET_TRY }}
+          HC_PING_BIST: ${{ secrets.HC_PING_BIST }}
+          HC_PING_CRYPTO: ${{ secrets.HC_PING_CRYPTO }}
+          HC_PING_EVALUATE: ${{ secrets.HC_PING_EVALUATE }}
+          TZ: Europe/Istanbul
+        run: python -m src.main --mode "${{ steps.mode.outputs.mode }}"
+
+  alert:
+    needs: test
+    if: failure()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Bağımlılıklar
+        run: pip install -r requirements.txt
+
+      - name: Mod
+        id: mode
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "mode=${{ inputs.mode }}" >> "$GITHUB_OUTPUT"
+          else
+            case "${{ github.event.schedule }}" in
+              "30 15 * * 1-5") echo "mode=bist" >> "$GITHUB_OUTPUT" ;;
+              "0 6 * * *"|"0 18 * * *") echo "mode=crypto" >> "$GITHUB_OUTPUT" ;;
+              "0 16 * * *") echo "mode=evaluate" >> "$GITHUB_OUTPUT" ;;
+              *) echo "mode=all" >> "$GITHUB_OUTPUT" ;;
+            esac
+          fi
+
+      - name: Test uyarısı
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          HC_PING_BIST: ${{ secrets.HC_PING_BIST }}
+          HC_PING_CRYPTO: ${{ secrets.HC_PING_CRYPTO }}
+          HC_PING_EVALUATE: ${{ secrets.HC_PING_EVALUATE }}
+        run: python -m src.notify.ci_alert --mode "${{ steps.mode.outputs.mode }}"
