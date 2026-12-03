@@ -39,6 +39,7 @@ class Outgoing:
     text: str
     signal_id: int | None = None
     markup: dict | None = None
+    edit_message_id: int | None = None
 
 
 @dataclass(frozen=True)
@@ -315,9 +316,13 @@ def send_messages(token: str, chat_id: str, texts: list[str]) -> None:
 def send_outgoing(token: str, chat_id: str, items: list[Outgoing]) -> list[tuple[int, int]]:
     """Butonlu sinyal mesajının Telegram message_id değerini döndürür."""
     url = f"https://api.telegram.org/bot{token}/sendMessage"
+    edit_url = f"https://api.telegram.org/bot{token}/editMessageText"
     linked: list[tuple[int, int]] = []
     for item in items:
         if not item.text.strip():
+            continue
+        if item.edit_message_id is not None:
+            _edit(edit_url, chat_id, item.edit_message_id, item.text)
             continue
         chunks = split_message(item.text)
         for index, chunk in enumerate(chunks):
@@ -341,3 +346,23 @@ def _post(url: str, chat_id: str, text: str, reply_markup: dict | None = None) -
         return int(body["result"]["message_id"])
 
     return with_retry(call)
+
+
+def _edit(url: str, chat_id: str, message_id: int, text: str) -> None:
+    def call() -> None:
+        response = requests.post(
+            url,
+            json={
+                "chat_id": chat_id,
+                "message_id": message_id,
+                "text": text,
+                "reply_markup": {"inline_keyboard": []},
+            },
+            timeout=30,
+        )
+        response.raise_for_status()
+        body = response.json()
+        if not body.get("ok"):
+            raise RuntimeError(str(body.get("description", "Telegram hatası")))
+
+    with_retry(call)

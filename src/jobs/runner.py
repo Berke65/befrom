@@ -19,6 +19,7 @@ from src.db.models import Asset, RunLog
 from src.db.repository import Repository, asset_type_value, utcnow
 from src.db.session import get_session_factory
 from src.evaluation.outcomes import horizons_for, measure, select_window, uses_calendar_days
+from src.evaluation.reminders import follow_pending_decisions
 from src.logging_setup import setup_logging
 from src.notify.healthchecks import ping_mode
 from src.notify.telegram import (
@@ -56,6 +57,7 @@ class EvalStats:
     created: int = 0
     errors: list[dict] = field(default_factory=list)
     message: str = ""
+    outgoing: list[Outgoing] = field(default_factory=list)
 
 
 def _money(value: Decimal) -> Decimal:
@@ -431,6 +433,8 @@ def _evaluate(repo: Repository) -> EvalStats:
             lines=lines,
             errors=stats.errors,
         )
+        stats.outgoing.append(Outgoing(text=stats.message))
+    stats.outgoing.extend(follow_pending_decisions(repo, today))
     logger.info("Ölçüm bitti: incelenen %s, yeni kayıt %s", stats.reviewed, stats.created)
     return stats
 
@@ -530,8 +534,7 @@ def run(mode: str) -> str:
         if mode in {"evaluate", "all"}:
             evaluated = _evaluate(repo)
             errors.extend(evaluated.errors)
-            if evaluated.message:
-                messages.append(Outgoing(text=evaluated.message))
+            messages.extend(evaluated.outgoing)
             logger.info("Tamamlanan ölçüm sayısı: %s", evaluated.created)
         status = "partial" if errors else "success"
         _finish(repo, run_log, status, scanned, created, errors)

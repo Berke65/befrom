@@ -228,6 +228,26 @@ class Repository:
         if decision is not None:
             decision.telegram_message_id = message_id
 
+    def list_pending_decisions(self) -> list[tuple[SignalDecision, Signal]]:
+        stmt = (
+            select(SignalDecision, Signal)
+            .join(Signal, Signal.id == SignalDecision.signal_id)
+            .where(SignalDecision.status == "pending")
+            .options(selectinload(Signal.asset))
+            .order_by(Signal.signal_date, Signal.id)
+        )
+        return list(self.session.execute(stmt).all())
+
+    def expire_decision(self, signal_id: int) -> None:
+        decision = self.session.get(SignalDecision, signal_id)
+        if decision is not None and decision.status == "pending":
+            decision.status = "expired"
+
+    def mark_reminder_sent(self, signal_id: int, when: datetime) -> None:
+        decision = self.session.get(SignalDecision, signal_id)
+        if decision is not None and decision.reminder_sent_at is None:
+            decision.reminder_sent_at = when
+
     def portfolio_inconsistencies(self) -> list[tuple[str, str]]:
         """Fazla satış view'da kısılır; burada görünür kalır."""
         rows = self.session.execute(

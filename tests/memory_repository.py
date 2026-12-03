@@ -123,6 +123,24 @@ class MemoryRepository:
             if decision.signal_id == signal_id:
                 decision.telegram_message_id = message_id
 
+    def list_pending_decisions(self) -> list[tuple[SignalDecision, Signal]]:
+        signals = {signal.id: signal for signal in self.signals}
+        return [
+            (decision, signals[decision.signal_id])
+            for decision in self.decisions
+            if decision.status == "pending" and decision.signal_id in signals
+        ]
+
+    def expire_decision(self, signal_id: int) -> None:
+        for decision in self.decisions:
+            if decision.signal_id == signal_id and decision.status == "pending":
+                decision.status = "expired"
+
+    def mark_reminder_sent(self, signal_id: int, when: datetime) -> None:
+        for decision in self.decisions:
+            if decision.signal_id == signal_id and decision.reminder_sent_at is None:
+                decision.reminder_sent_at = when
+
     def portfolio_inconsistencies(self) -> list[tuple[str, str]]:
         return []
 
