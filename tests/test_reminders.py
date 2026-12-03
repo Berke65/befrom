@@ -1,6 +1,6 @@
 """Hatırlatma bir kez gider. Süre dolunca eski mesaj düzeltilir, hatırlatma gitmez."""
 
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 from src.db.models import AssetType
@@ -71,13 +71,29 @@ def test_reminder_is_sent_once_with_the_same_three_buttons() -> None:
     assert follow_pending_decisions(repo, today) == []
 
 
-def test_expiry_edits_the_original_message_and_skips_the_reminder() -> None:
+def test_expiry_keeps_a_late_decision_button_for_seven_days() -> None:
     start = date(2026, 12, 3)
-    repo, _signal_id = _pending(start, message_id=77)
+    repo, signal_id = _pending(start, message_id=77)
     notes = follow_pending_decisions(repo, add_sessions(start, 3))
     assert repo.decisions[0].status == "expired"
     assert repo.decisions[0].reminder_sent_at is None
-    assert notes == [Outgoing(text=EXPIRED_TEXT, edit_message_id=77)]
+    assert repo.decisions[0].decided_at is not None
+    assert notes[0].text == EXPIRED_TEXT
+    assert notes[0].edit_message_id == 77
+    assert notes[0].markup["inline_keyboard"][0][0]["callback_data"] == f"d:{signal_id}:l"
+    repo.decisions[0].decided_at = datetime.now(UTC) - timedelta(days=6)
+    assert follow_pending_decisions(repo, date(2026, 12, 20)) == []
+
+
+def test_late_button_is_removed_after_seven_days() -> None:
+    start = date(2026, 12, 3)
+    repo, signal_id = _pending(start, message_id=77)
+    follow_pending_decisions(repo, add_sessions(start, 3))
+    repo.decisions[0].decided_at = datetime.now(UTC) - timedelta(days=8)
+    notes = follow_pending_decisions(repo, date(2026, 12, 20))
+    assert notes == [
+        Outgoing(text=EXPIRED_TEXT, edit_message_id=77, clear_message_for=signal_id)
+    ]
 
 
 def test_expiry_without_a_message_id_only_closes_the_decision() -> None:

@@ -1,0 +1,7 @@
+name = "befrom"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+[vars]
+# Sırlar deploy sırasında ortamdan gelir: DATABASE_URL, TELEGRAM_TOKEN,
+# TELEGRAM_CHAT_ID, TELEGRAM_WEBHOOK_SECRET.

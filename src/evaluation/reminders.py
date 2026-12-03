@@ -6,13 +6,19 @@ Hisse ve gümüşte gün, seans günüdür. Kriptoda takvim günüdür.
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from src.db.repository import asset_type_value, utcnow
-from src.notify.telegram import Outgoing, decision_keyboard, display_name
+from src.notify.telegram import (
+    EXPIRED_TEXT,
+    Outgoing,
+    decision_keyboard,
+    display_name,
+    late_keyboard,
+)
 from src.validation.calendar import add_sessions
 
-EXPIRED_TEXT = "⏳ Cevap verilmedi, almadın sayıldı, takipte"
+LATE_DECISION_DAYS = 7
 
 
 def decision_action(signal_date: date, asset_type: str, today: date) -> str | None:
@@ -38,7 +44,11 @@ def follow_pending_decisions(repo: object, today: date) -> list[Outgoing]:
             repo.expire_decision(signal.id)
             if decision.telegram_message_id is not None:
                 messages.append(
-                    Outgoing(text=EXPIRED_TEXT, edit_message_id=decision.telegram_message_id)
+                    Outgoing(
+                        text=EXPIRED_TEXT,
+                        edit_message_id=decision.telegram_message_id,
+                        markup=late_keyboard(signal.id),
+                    )
                 )
             continue
         if action == "remind" and decision.reminder_sent_at is None:
@@ -50,4 +60,24 @@ def follow_pending_decisions(repo: object, today: date) -> list[Outgoing]:
                     markup=decision_keyboard(signal.id),
                 )
             )
+    messages.extend(close_late_buttons(repo, utcnow()))
+    return messages
+
+
+def close_late_buttons(repo: object, now: datetime) -> list[Outgoing]:
+    """Geç karar butonu, süre aşımından 7 gün sonra kalkar."""
+    messages: list[Outgoing] = []
+    horizon = timedelta(days=LATE_DECISION_DAYS)
+    for decision, signal in repo.list_expired_decisions():
+        if decision.telegram_message_id is None or decision.decided_at is None:
+            continue
+        if now < decision.decided_at + horizon:
+            continue
+        messages.append(
+            Outgoing(
+                text=EXPIRED_TEXT,
+                edit_message_id=decision.telegram_message_id,
+                clear_message_for=signal.id,
+            )
+        )
     return messages

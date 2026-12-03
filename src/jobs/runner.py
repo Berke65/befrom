@@ -550,14 +550,16 @@ def run(mode: str) -> str:
     else:
         if messages and run_log is not None:
             try:
-                delivered = send_outgoing(
+                delivered, cleared = send_outgoing(
                     settings.telegram_token,
                     settings.telegram_chat_id,
                     messages,
                 )
                 for signal_id, message_id in delivered:
                     repo.set_decision_message(signal_id, message_id)
-                if delivered:
+                for signal_id in cleared:
+                    repo.clear_decision_message(signal_id)
+                if delivered or cleared:
                     session.commit()
             except Exception as exc:
                 logger.exception("Telegram gönderilemedi")

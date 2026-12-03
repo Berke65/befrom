@@ -40,6 +40,7 @@ class Outgoing:
     signal_id: int | None = None
     markup: dict | None = None
     edit_message_id: int | None = None
+    clear_message_for: int | None = None
 
 
 @dataclass(frozen=True)
@@ -184,6 +185,9 @@ def _unsaved_line(symbols: list[str]) -> str:
     return f"⚠️ {len(symbols)} sinyal bulundu ama kaydedilemedi: {', '.join(symbols)}"
 
 
+EXPIRED_TEXT = "⏳ Cevap verilmedi, almadın sayıldı, takipte"
+
+
 def portfolio_inconsistency_line(names: list[str]) -> str:
     if not names:
         return ""
@@ -200,6 +204,22 @@ def decision_keyboard(signal_id: int) -> dict:
             button("✅ Aldım", "b"),
             button("✏️ Farklı aldım", "f"),
             button("❌ Almadım", "s"),
+        ]]
+    }
+
+
+def late_keyboard(signal_id: int) -> dict:
+    return {
+        "inline_keyboard": [[
+            {"text": "✏️ Aslında karar verdim", "callback_data": f"d:{signal_id}:l"},
+        ]]
+    }
+
+
+def undo_keyboard(signal_id: int) -> dict:
+    return {
+        "inline_keyboard": [[
+            {"text": "↩️ Kararı değiştir", "callback_data": f"d:{signal_id}:u"},
         ]]
     }
 
@@ -313,16 +333,21 @@ def send_messages(token: str, chat_id: str, texts: list[str]) -> None:
     send_outgoing(token, chat_id, [Outgoing(text=text) for text in texts])
 
 
-def send_outgoing(token: str, chat_id: str, items: list[Outgoing]) -> list[tuple[int, int]]:
-    """Butonlu sinyal mesajının Telegram message_id değerini döndürür."""
+def send_outgoing(
+    token: str, chat_id: str, items: list[Outgoing]
+) -> tuple[list[tuple[int, int]], list[int]]:
+    """Butonlu sinyalin message_id değeri ve butonu kalkan kararlar."""
     url = f"https://api.telegram.org/bot{token}/sendMessage"
     edit_url = f"https://api.telegram.org/bot{token}/editMessageText"
     linked: list[tuple[int, int]] = []
+    cleared: list[int] = []
     for item in items:
         if not item.text.strip():
             continue
         if item.edit_message_id is not None:
-            _edit(edit_url, chat_id, item.edit_message_id, item.text)
+            _edit(edit_url, chat_id, item.edit_message_id, item.text, item.markup)
+            if item.clear_message_for is not None:
+                cleared.append(item.clear_message_for)
             continue
         chunks = split_message(item.text)
         for index, chunk in enumerate(chunks):
@@ -330,7 +355,7 @@ def send_outgoing(token: str, chat_id: str, items: list[Outgoing]) -> list[tuple
             message_id = _post(url, chat_id, chunk, markup)
             if item.signal_id is not None and index == len(chunks) - 1:
                 linked.append((item.signal_id, message_id))
-    return linked
+    return linked, cleared
 
 
 def _post(url: str, chat_id: str, text: str, reply_markup: dict | None = None) -> int:
@@ -348,7 +373,13 @@ def _post(url: str, chat_id: str, text: str, reply_markup: dict | None = None) -
     return with_retry(call)
 
 
-def _edit(url: str, chat_id: str, message_id: int, text: str) -> None:
+def _edit(
+    url: str,
+    chat_id: str,
+    message_id: int,
+    text: str,
+    reply_markup: dict | None = None,
+) -> None:
     def call() -> None:
         response = requests.post(
             url,
@@ -356,7 +387,7 @@ def _edit(url: str, chat_id: str, message_id: int, text: str) -> None:
                 "chat_id": chat_id,
                 "message_id": message_id,
                 "text": text,
-                "reply_markup": {"inline_keyboard": []},
+                "reply_markup": reply_markup or {"inline_keyboard": []},
             },
             timeout=30,
         )

@@ -332,3 +332,65 @@ def test_repository_refuses_an_oversell(db) -> None:
                 source="manual",
             )
         session.rollback()
+
+
+def test_late_decision_updates_missed_list_and_report(db) -> None:
+    with db.begin() as conn:
+        bought_asset = _asset(conn, "LATE.IS")
+        skipped_asset = _asset(conn, "STAY.IS")
+        open_asset = _asset(conn, "OPEN.IS")
+        bought_id = _signal(conn, bought_asset)
+        skipped_id = _signal(conn, skipped_asset)
+        open_id = _signal(conn, open_asset)
+        conn.execute(
+            text(
+                """
+                INSERT INTO signal_decisions (signal_id, status, decided_at)
+                VALUES
+                    (:bought_id, 'expired', now()),
+                    (:skipped_id, 'expired', now()),
+                    (:open_id, 'expired', now())
+                """
+            ),
+            {"bought_id": bought_id, "skipped_id": skipped_id, "open_id": open_id},
+        )
+        conn.execute(
+            text("UPDATE signal_decisions SET status = 'bought' WHERE signal_id = :id"),
+            {"id": bought_id},
+        )
+        conn.execute(
+            text("UPDATE signal_decisions SET status = 'skipped' WHERE signal_id = :id"),
+            {"id": skipped_id},
+        )
+        missed = {
+            row.signal_id
+            for row in conn.execute(text("SELECT signal_id FROM v_missed_signals")).all()
+        }
+        report = conn.execute(
+            text("SELECT total, bought, skipped, unanswered FROM v_signal_report")
+        ).one()
+    assert missed == {skipped_id, open_id}
+    assert report.total == 3
+    assert report.bought == 1
+    assert report.skipped == 1
+    assert report.unanswered == 1
+
+
+def _signal(conn, asset_id: int) -> int:
+    return conn.execute(
+        text(
+            """
+            INSERT INTO signals (
+                asset_id, signal_date, price, total_score, triggered_rules,
+                indicators_snapshot, suggested_amount_try, suggested_quantity,
+                suggested_stop_price, created_at
+            )
+            VALUES (
+                :asset_id, DATE '2026-12-01', 40, 6, '[]'::jsonb, '{}'::jsonb,
+                1000, 25, 36, now()
+            )
+            RETURNING id
+            """
+        ),
+        {"asset_id": asset_id},
+    ).scalar_one()

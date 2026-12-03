@@ -135,6 +135,20 @@ class MemoryRepository:
         for decision in self.decisions:
             if decision.signal_id == signal_id and decision.status == "pending":
                 decision.status = "expired"
+                decision.decided_at = datetime.now(UTC)
+
+    def list_expired_decisions(self) -> list[tuple[SignalDecision, Signal]]:
+        signals = {signal.id: signal for signal in self.signals}
+        return [
+            (decision, signals[decision.signal_id])
+            for decision in self.decisions
+            if decision.status == "expired" and decision.signal_id in signals
+        ]
+
+    def clear_decision_message(self, signal_id: int) -> None:
+        for decision in self.decisions:
+            if decision.signal_id == signal_id:
+                decision.telegram_message_id = None
 
     def mark_reminder_sent(self, signal_id: int, when: datetime) -> None:
         for decision in self.decisions:
