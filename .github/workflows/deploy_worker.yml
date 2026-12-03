@@ -17,6 +17,63 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Bağımlılıklar
+        run: pip install -r requirements.txt
+
+      - name: Şema
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          python - << 'PY'
+          import os
+          from sqlalchemy import create_engine, text
+          from src.config import get_database_url
+
+          raw = os.environ.get("DATABASE_URL", "").strip()
+          scheme = raw.split("://", 1)[0] if "://" in raw else "yok"
+          print("database_scheme", scheme)
+          print("plus_psycopg", str("+psycopg" in raw).lower())
+          PY
+          alembic current || true
+          alembic upgrade head
+          alembic current
+          python - << 'PY'
+          from sqlalchemy import create_engine, text
+          from src.config import get_database_url
+
+          names = [
+              "transactions",
+              "signal_decisions",
+              "chat_state",
+              "processed_updates",
+              "v_positions",
+              "v_cash",
+              "v_missed_signals",
+              "v_signal_report",
+          ]
+          engine = create_engine(get_database_url())
+          with engine.connect() as conn:
+              for name in names:
+                  found = conn.execute(
+                      text("SELECT to_regclass(:name)"),
+                      {"name": f"public.{name}"},
+                  ).scalar()
+                  print(f"{name} {'var' if found else 'yok'}")
+          PY
+
+      - name: Mevcut sırlar
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: worker
+          command: secret list
+
       - name: Yayınla
         id: deploy
         uses: cloudflare/wrangler-action@v4
@@ -35,6 +92,14 @@ jobs:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
+
+      - name: Yüklenen sırlar
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: worker
+          command: secret list
 
       - name: Webhook
         env:
