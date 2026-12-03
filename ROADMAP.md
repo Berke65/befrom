@@ -8,17 +8,17 @@
 - [ ] Neon tablolarını kontrol
 
 ## Faz 2A: Etkileşim (onaylandı)
-- [ ] Cloudflare Worker: Telegram webhook, butonlara anında cevap,
+- [x] Cloudflare Worker: Telegram webhook, butonlara anında cevap,
       direkt Neon'a yazar. Ağır işler GitHub'da kalır.
-- [ ] Her sinyal butonlu soru: [✅ Aldım] [✏️ Farklı aldım] [❌ Almadım]
+- [x] Her sinyal butonlu soru: [✅ Aldım] [✏️ Farklı aldım] [❌ Almadım]
   - Aldım: önerilen fiyat/miktarla portföye eklenir, nakit düşer, stop takibi
   - Farklı aldım: bot "Kaç lot, hangi fiyattan?" diye sorar
   - Almadım: kaçırılanlara düşer
   - Cevapsız: ertesi gün bir hatırlatma, 3 gün sonra "cevapsız"
 - [ ] Karar ne olursa olsun her sinyal gölge portföyde o günkü fiyatla
       takip edilir, karar sadece etiket
-- [ ] Portföy kararlardan otomatik oluşur, elle işlem ve satış da mümkün
-- [ ] Sabit alt menü: 📊 Portföyüm | 👻 Kaçırdıklarım | 📈 Karne | ➕ İşlem ekle
+- [x] Portföy kararlardan otomatik oluşur, elle işlem ve satış da mümkün
+- [x] Sabit alt menü: 📊 Portföyüm | 👻 Kaçırdıklarım | 📈 Karne | ➕ İşlem ekle
 
 ## Faz 2B: Takip ve kıyas (onaylandı)
 - [ ] Gölge portföy

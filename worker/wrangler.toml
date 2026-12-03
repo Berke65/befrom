@@ -1,7 +1,8 @@
 name = "befrom"
 main = "src/index.ts"
 compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
 
-[vars]
-# Sırlar deploy sırasında ortamdan gelir: DATABASE_URL, TELEGRAM_TOKEN,
-# TELEGRAM_CHAT_ID, TELEGRAM_WEBHOOK_SECRET.
+# Sırlar repoda durmaz. deploy_worker.yml şunları Worker secret olarak yükler:
+# DATABASE_URL, TELEGRAM_TOKEN, TELEGRAM_CHAT_ID, TELEGRAM_WEBHOOK_SECRET.

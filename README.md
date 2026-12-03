@@ -2,7 +2,7 @@
 
 Kişisel kullanım için 1–4 haftalık tarama aracı. Faz 1 fiyatları çeker, kurallarla puanlar, bütçeyi dağıtır, süresi dolan sinyalleri ölçer ve sonucu Telegram’a yollar. Bu bir yatırım tavsiyesi değildir.
 
-Sonraki fazlarda portföy takibi, gölge portföy ve ağırlıkların `rule_weights` tablosundan otomatik güncellenmesi bu çekirdeğin üzerine eklenebilir. Puan ağırlıkları kodda değil tablodadır; uygulama yalnızca eksik satırı ekler, dolu satırın üzerine yazmaz.
+Portföy, butonlar ve elle işlem Telegram üzerinden çalışır. Gölge portföy ve ağırlıkların `rule_weights` tablosundan otomatik güncellenmesi sonraki fazlardadır. Puan ağırlıkları kodda değil tablodadır; uygulama yalnızca eksik satırı ekler, dolu satırın üzerine yazmaz.
 
 ## Kurulum
 
@@ -95,8 +95,35 @@ Başarı: ufuk getirisi sıfırdan büyük ve kıyas getirisinden yüksek. Kıya
 | Kripto | 09:00 ve 21:00 | 06:00 ve 18:00 |
 | Sonuç ölçme | 19:00 | 16:00 |
 
-Depo sırlarına `DATABASE_URL`, `TELEGRAM_TOKEN`, `TELEGRAM_CHAT_ID`, `BUDGET_TRY`, `HC_PING_BIST`, `HC_PING_CRYPTO` ve `HC_PING_EVALUATE` ekleyin. Migration, tarama adımından önce uygulanır. Her push ve pull request `ci.yml` içinde ruff ve pytest çalıştırır. Zamanlanmış taramada testler geçmezse tarama başlamaz; Telegram’a `⛔ Testler başarısız, tarama yapılmadı` gider ve ilgili healthchecks adresi `/fail` alır.
+Depo sırlarına `DATABASE_URL`, `TELEGRAM_TOKEN`, `TELEGRAM_CHAT_ID`, `BUDGET_TRY`, `HC_PING_BIST`, `HC_PING_CRYPTO` ve `HC_PING_EVALUATE` ekleyin. Migration, tarama adımından önce uygulanır. Her push ve pull request `ci.yml` içinde ruff, pytest, Worker testleri ve tip kontrolü çalıştırır. Zamanlanmış taramada testler geçmezse tarama başlamaz; Telegram’a `⛔ Testler başarısız, tarama yapılmadı` gider ve ilgili healthchecks adresi `/fail` alır.
 
 [healthchecks.io](https://healthchecks.io) üzerinde üç check açın. BIST periyodu 1 gün, kripto 12 saat, ölçüm 1 gün. Grace olarak 30 dakika yeter. Her check’in ping adresini ilgili `HC_PING_*` değişkenine yapıştırın. Yerelde boş bırakılırsa ping atlanır. Çalışma başında `/start`, hatasız bitince çıplak adres, hata veya kısmi sonuçta `/fail` çağrılır. Ping hatası taramayı durdurmaz.
 
 Kripto taraması kapanmamış günlük mumu kullanmaz. 09:00 çalışması gece 03:00’te kapanan mumu, 21:00 çalışması aynı mumu görür; ikinci çalıştırma sabahki ağ hatasını telafi eder.
+
+## Cloudflare Worker
+
+Butonlar ve menü `worker/` içindeki Cloudflare Worker’da çalışır. Tarama, ölçüm ve şema GitHub Actions ile Python’da kalır. Worker tablo oluşturmaz; Neon’a yalnızca SQL yazar.
+
+`.github/workflows/deploy_worker.yml`, `worker/**` değişince ve Actions’tan elle çalışınca yayınlar. Ardından Worker adresine `setWebhook` çağırır ve `getWebhookInfo` çıktısını günlüğe yazar. Webhook kurulunca bot uzun yoklama kullanmaz.
+
+Ek depo sırları:
+
+| Sır | Anlamı |
+|---|---|
+| `CLOUDFLARE_API_TOKEN` | Workers Scripts düzenleme yetkisi olan API token |
+| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare hesap kimliği |
+| `TELEGRAM_WEBHOOK_SECRET` | Webhook başlığını doğrular. BotFather token’ı değildir. 1–256 karakter; yalnızca harf, rakam, `_` ve `-`. |
+
+Token için Cloudflare’de **My Profile → API Tokens → Edit Cloudflare Workers** şablonunu kullanın. Hesap kimliği Workers sayfasının sağındadır. `DATABASE_URL`, `TELEGRAM_TOKEN` ve `TELEGRAM_CHAT_ID` mevcut sırlardır; yayın bunları Worker secret olarak da yükler. Webhook sırrı `.env` dosyasına yazılmaz.
+
+## Bot
+
+Yalnızca `TELEGRAM_CHAT_ID` sohbeti işlenir. `/start` alt menüyü açar:
+
+- **Portföyüm:** pozisyon, toplam değer, kâr/zarar ve nakit. Nakit hareketi yoksa alışlar uyarısız yazılır. Sat butonu eldeki miktardan fazlasını kaydetmez.
+- **Kaçırdıklarım:** almadığın ve süresi dolan sinyaller. Detayda giriş, bugünkü fiyat, en yüksek, en düşük ve stop durumu vardır.
+- **Karne:** sinyal, aldın, almadın ve cevapsız sayıları. Haftalık rapor sonraki fazdadır.
+- **İşlem ekle:** alış, satış, nakit ekle, nakit çek. Tanınmayan sembolde yakın adlar sorulur. `/iptal` açık adımı kapatır.
+
+Sinyal mesajındaki butonlar Aldım, Farklı aldım ve Almadım’dır. Aldım önerilen adet ve fiyatla yazar. Nakit tanımlıysa ve yetmiyorsa bot sormadan kaydetmez. Farklı aldım adet ve fiyat ister; hisse adedi tam sayı olmalıdır. Karar 24 saat içinde geri alınabilir. Aynı pozisyonda daha yeni bir satış varsa geri alma reddedilir. Cevap yoksa bir kez hatırlatılır; hisse ve gümüşte üç işlem günü, kriptoda üç takvim günü sonra süre dolar. Süresi dolan mesajda yedi gün boyunca **Aslında karar verdim** kalır.

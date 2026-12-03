@@ -1,0 +1,92 @@
+name: Worker
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "worker/**"
+      - ".github/workflows/deploy_worker.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Yayınla
+        id: deploy
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: worker
+          packageManager: npm
+          secrets: |
+            DATABASE_URL
+            TELEGRAM_TOKEN
+            TELEGRAM_CHAT_ID
+            TELEGRAM_WEBHOOK_SECRET
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
+
+      - name: Webhook
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
+          WORKER_URL: ${{ steps.deploy.outputs.deployment-url }}
+        run: |
+          python3 - << 'PY'
+          import json
+          import os
+          import sys
+          import urllib.request
+
+          token = os.environ["TELEGRAM_TOKEN"]
+          secret = os.environ["TELEGRAM_WEBHOOK_SECRET"]
+          url = os.environ.get("WORKER_URL", "").strip()
+          if not url.startswith("https://"):
+              print("Worker adresi yok.")
+              sys.exit(1)
+
+          def call(method, payload=None):
+              data = None if payload is None else json.dumps(payload).encode()
+              request = urllib.request.Request(
+                  f"https://api.telegram.org/bot{token}/{method}",
+                  data=data,
+                  headers={"content-type": "application/json"} if data else {},
+              )
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  return json.load(response)
+
+          set_result = call(
+              "setWebhook",
+              {
+                  "url": url,
+                  "secret_token": secret,
+                  "allowed_updates": ["message", "callback_query"],
+              },
+          )
+          print(
+              "setWebhook:",
+              json.dumps(
+                  {
+                      "ok": set_result.get("ok"),
+                      "description": set_result.get("description"),
+                  },
+                  ensure_ascii=False,
+              ),
+          )
+          info = call("getWebhookInfo")
+          print("getWebhookInfo:")
+          print(json.dumps(info, ensure_ascii=False, indent=2))
+          hooked = info.get("result", {}).get("url")
+          if not set_result.get("ok") or not info.get("ok") or hooked != url:
+              sys.exit(1)
+          PY
