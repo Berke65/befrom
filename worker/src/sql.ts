@@ -235,3 +235,164 @@ JOIN signals AS s ON s.id = d.signal_id
 JOIN assets AS a ON a.id = s.asset_id
 WHERE d.signal_id = $1
 `;
+
+export const POSITIONS_SQL = `
+SELECT
+    asset_id,
+    symbol,
+    asset_type,
+    quantity::text AS quantity,
+    avg_cost::text AS avg_cost,
+    last_close::text AS last_close,
+    market_value::text AS market_value,
+    unrealized_pnl::text AS unrealized_pnl,
+    unrealized_pnl_pct::text AS unrealized_pnl_pct
+FROM v_positions
+ORDER BY symbol
+`;
+
+export const CASH_SQL = `SELECT cash::text AS cash FROM v_cash`;
+
+export const POSITION_SQL = `
+SELECT
+    asset_id,
+    symbol,
+    asset_type,
+    quantity::text AS quantity
+FROM v_positions
+WHERE asset_id = $1
+`;
+
+export const HELD_SQL = `
+SELECT quantity::text AS quantity
+FROM v_positions
+WHERE asset_id = $1
+`;
+
+export const MISSED_LIST_SQL = `
+SELECT
+    signal_id,
+    symbol,
+    asset_type,
+    signal_date::text AS signal_date,
+    missed_pnl::text AS missed_pnl,
+    missed_pnl_pct::text AS missed_pnl_pct,
+    hit_stop,
+    COUNT(*) OVER () AS total_count,
+    (SUM(missed_pnl) OVER ())::text AS total_pnl
+FROM v_missed_signals
+ORDER BY signal_date DESC, signal_id DESC
+LIMIT 10
+`;
+
+export const MISSED_DETAIL_SQL = `
+SELECT
+    signal_id,
+    symbol,
+    asset_type,
+    signal_date::text AS signal_date,
+    entry_price::text AS entry_price,
+    last_close::text AS last_close,
+    min_close::text AS min_close,
+    max_close::text AS max_close,
+    hit_stop
+FROM v_missed_signals
+WHERE signal_id = $1
+`;
+
+export const REPORT_SQL = `
+SELECT total, bought, skipped, unanswered
+FROM v_signal_report
+`;
+
+export const ASSET_SEARCH_SQL = `
+SELECT id, symbol, asset_type::text AS asset_type
+FROM assets
+WHERE is_active
+  AND (
+      upper(symbol) = upper($1)
+      OR upper(replace(symbol, '.IS', '')) = upper($1)
+      OR upper(split_part(symbol, '/', 1)) = upper($1)
+      OR ($2::boolean AND asset_type = 'commodity')
+      OR symbol ILIKE '%' || $1 || '%'
+  )
+ORDER BY
+    CASE
+        WHEN upper(symbol) = upper($1) THEN 0
+        WHEN upper(replace(symbol, '.IS', '')) = upper($1) THEN 1
+        WHEN upper(split_part(symbol, '/', 1)) = upper($1) THEN 2
+        WHEN $2::boolean AND asset_type = 'commodity' THEN 1
+        ELSE 3
+    END,
+    symbol
+LIMIT 8
+`;
+
+export function insertTrade(input: {
+  updateId: number;
+  txType: "buy" | "sell" | "deposit" | "withdraw";
+  assetId: number | null;
+  quantity: string;
+  price: string;
+  txDate: string;
+  chatId: number;
+  force: boolean;
+}): Query {
+  return {
+    text: `${CLAIM},
+held AS (
+    SELECT COALESCE((SELECT quantity FROM v_positions WHERE asset_id = $3), 0) AS quantity
+),
+available_cash AS (
+    SELECT (SELECT cash FROM v_cash) AS amount
+),
+inserted AS (
+    INSERT INTO transactions (
+        tx_type, asset_id, quantity, price, fee, tx_date, signal_id, source
+    )
+    SELECT
+        $2, $3, $4::numeric, $5::numeric, 0, $6::date, NULL, 'manual'
+    WHERE EXISTS (SELECT 1 FROM claimed)
+      AND (
+          $2 <> 'sell'
+          OR (SELECT quantity FROM held) >= $4::numeric
+      )
+      AND (
+          $2 <> 'buy'
+          OR $8::boolean
+          OR (SELECT amount FROM available_cash) IS NULL
+          OR (SELECT amount FROM available_cash) >= $4::numeric * $5::numeric
+      )
+    RETURNING id
+),
+cleared AS (
+    DELETE FROM chat_state
+    WHERE chat_id = $7
+      AND EXISTS (SELECT 1 FROM claimed)
+    RETURNING chat_id
+)
+SELECT
+    EXISTS (SELECT 1 FROM claimed) AS claimed,
+    EXISTS (SELECT 1 FROM inserted) AS applied,
+    CASE
+        WHEN NOT EXISTS (SELECT 1 FROM claimed) THEN NULL
+        WHEN EXISTS (SELECT 1 FROM inserted) THEN NULL
+        WHEN $2 = 'sell' AND (SELECT quantity FROM held) < $4::numeric THEN 'oversell'
+        WHEN $2 = 'buy'
+             AND NOT $8::boolean
+             AND (SELECT amount FROM available_cash) IS NOT NULL
+             AND (SELECT amount FROM available_cash) < $4::numeric * $5::numeric THEN 'cash'
+        ELSE 'rejected'
+    END AS reason`,
+    values: [
+      input.updateId,
+      input.txType,
+      input.assetId,
+      input.quantity,
+      input.price,
+      input.txDate,
+      input.chatId,
+      input.force,
+    ],
+  };
+}

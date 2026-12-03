@@ -15,6 +15,7 @@ import {
   withinLate,
   withinUndo,
 } from "./flow";
+import { isMenuCommand, MENU_KEYBOARD } from "./menu";
 import {
   DECISION_SQL,
   buyDecision,
@@ -25,6 +26,7 @@ import {
   undoDecision,
   type Query,
 } from "./sql";
+import { onTradeCallback, showMenu, tryTradeText } from "./trade";
 
 export interface Database {
   query(text: string, values?: unknown[]): Promise<Record<string, unknown>[]>;
@@ -83,6 +85,18 @@ export async function handleUpdate(
     await ctx.telegram("sendMessage", { chat_id: chat, text: "İşlem iptal edildi." });
     return;
   }
+  if (text === "/start" || text.startsWith("/start ") || text.startsWith("/start@")) {
+    await ctx.telegram("sendMessage", {
+      chat_id: chat,
+      text: "Alt menü hazır.",
+      reply_markup: MENU_KEYBOARD,
+    });
+    return;
+  }
+  if (isMenuCommand(text)) {
+    await showMenu(text, chat, ctx);
+    return;
+  }
   await onText(text, updateId, chat, ctx);
 }
 
@@ -94,6 +108,16 @@ async function onCallback(
 ): Promise<void> {
   const parsed = parseCallback(String(callback.data ?? ""));
   if (!parsed) return;
+  if (
+    parsed.kind === "sell"
+    || parsed.kind === "detail"
+    || parsed.kind === "manual"
+    || parsed.kind === "today"
+    || (parsed.kind === "confirm" && parsed.signalId === 0)
+  ) {
+    await onTradeCallback(parsed, updateId, chat, ctx);
+    return;
+  }
   const row = await loadDecision(ctx.db, parsed.signalId);
   if (!row) {
     await ctx.db.transaction([claimOnly(updateId)]);
@@ -328,6 +352,7 @@ async function onConfirm(
 }
 
 async function onText(text: string, updateId: number, chat: number, ctx: HandlerContext): Promise<void> {
+  if (await tryTradeText(text, updateId, chat, ctx)) return;
   const chatRow = await loadChat(ctx.db, chat);
   if (!chatRow || chatRow.state !== "diff_qty" || chatRow.payload.signalId === undefined) return;
   const row = await loadDecision(ctx.db, chatRow.payload.signalId);

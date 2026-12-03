@@ -1,6 +1,8 @@
 export const LATER_SALE_TEXT =
   "Bu pozisyondan satış yapmışsın, önce satışı iptal etmen gerekir.";
 
+export const OVERSELL_TEXT = "Eldeki miktardan fazla satılamaz.";
+
 export const EXPIRED_TEXT = "⏳ Cevap verilmedi, almadın sayıldı, takipte";
 
 const LATE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -8,9 +10,22 @@ const UNDO_MS = 24 * 60 * 60 * 1000;
 
 export type ParsedCallback =
   | { kind: "decision"; signalId: number; code: "b" | "f" | "s" | "u" | "y" | "l" }
-  | { kind: "confirm"; signalId: number; yes: boolean };
+  | { kind: "confirm"; signalId: number; yes: boolean }
+  | { kind: "sell"; assetId: number }
+  | { kind: "detail"; signalId: number }
+  | { kind: "manual"; code: "buy" | "sell" | "in" | "out" | "y" }
+  | { kind: "today" };
 
 export function parseCallback(data: string): ParsedCallback | null {
+  const sell = /^s:(\d+)$/.exec(data);
+  if (sell) return { kind: "sell", assetId: Number(sell[1]) };
+  const detail = /^k:(\d+)$/.exec(data);
+  if (detail) return { kind: "detail", signalId: Number(detail[1]) };
+  const manual = /^m:(buy|sell|in|out|y)$/.exec(data);
+  if (manual) {
+    return { kind: "manual", code: manual[1] as "buy" | "sell" | "in" | "out" | "y" };
+  }
+  if (data === "t:today") return { kind: "today" };
   const decision = /^d:(\d+):([bfsuyl])$/.exec(data);
   if (decision) {
     return {
@@ -29,15 +44,16 @@ export function parseCallback(data: string): ParsedCallback | null {
 export function parseQtyPrice(
   text: string,
   assetType: string,
+  verb: "aldın" | "sattın" = "aldın",
 ): { quantity: string; price: string } | { error: string } {
   const parts = text.trim().split(/\s+/);
   if (parts.length !== 2) {
-    return { error: "Kaç adet ve hangi fiyattan aldın? Örnek: 50 46,10" };
+    return { error: `Kaç adet ve hangi fiyattan ${verb}? Örnek: 50 46,10` };
   }
   const quantity = parseDecimal(parts[0]);
   const price = parseDecimal(parts[1]);
   if (!quantity || !price || Number(price) <= 0 || Number(quantity) <= 0) {
-    return { error: "Adet ve fiyatı anlayamadım. Örnek: 50 46,10" };
+    return { error: `Adet ve fiyatı anlayamadım. Örnek: 50 46,10` };
   }
   if (assetType === "stock" && !isWhole(quantity)) {
     return { error: "Hisse adedi tam sayı olmalı." };
@@ -130,6 +146,55 @@ export function boughtText(
   price: string,
 ): string {
   return `✅ Aldın: ${formatQuantity(assetType, symbol, quantity)} × ${formatTry(price)}`;
+}
+
+export function parseAmount(text: string): { amount: string } | { error: string } {
+  const amount = parseDecimal(text.trim());
+  if (!amount || Number(amount) <= 0) return { error: "Tutarı anlayamadım. Örnek: 5000" };
+  return { amount };
+}
+
+export function exceeds(quantity: string, held: string): boolean {
+  return scaled(quantity) > scaled(held);
+}
+
+export function parseDate(text: string): string | { error: string } {
+  const trimmed = text.trim();
+  const word = trimmed.toLocaleLowerCase("tr");
+  if (word === "bugün" || word === "bugun") return "today";
+  const dotted = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(trimmed);
+  if (dotted) return calendarDate(dotted[3], dotted[2], dotted[1]);
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (iso) return calendarDate(iso[1], iso[2], iso[3]);
+  return { error: "Tarihi anlayamadım. Örnek: 03.12.2026" };
+}
+
+export function istanbulDate(now: Date): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Istanbul",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+}
+
+function calendarDate(year: string, month: string, day: string): string | { error: string } {
+  const y = Number(year);
+  const m = Number(month);
+  const d = Number(day);
+  const date = new Date(Date.UTC(y, m - 1, d));
+  if (date.getUTCFullYear() !== y || date.getUTCMonth() !== m - 1 || date.getUTCDate() !== d) {
+    return { error: "Tarihi anlayamadım. Örnek: 03.12.2026" };
+  }
+  return `${year.padStart(4, "0")}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+
+function scaled(value: string): bigint {
+  const negative = value.startsWith("-");
+  const raw = negative ? value.slice(1) : value;
+  const [whole, frac = ""] = raw.split(".");
+  const amount = BigInt(whole || "0") * 100000000n + BigInt((frac + "00000000").slice(0, 8));
+  return negative ? -amount : amount;
 }
 
 function parseDecimal(token: string): string | null {
