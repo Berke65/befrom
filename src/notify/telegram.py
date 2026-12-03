@@ -1,4 +1,4 @@
-"""Telegram Bot API. Mesajlar düz metindir ve 4096 karakterde bölünür."""
+"""Telegram Bot API. Uzun metin 4096 karakterde bölünür."""
 
 from __future__ import annotations
 
@@ -30,6 +30,15 @@ class SignalLine:
     spent_try: Decimal
     stop_price: Decimal
     rules: list[str]
+    signal_id: int = 0
+    low_confidence: bool = False
+
+
+@dataclass(frozen=True)
+class Outgoing:
+    text: str
+    signal_id: int | None = None
+    markup: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -174,6 +183,77 @@ def _unsaved_line(symbols: list[str]) -> str:
     return f"⚠️ {len(symbols)} sinyal bulundu ama kaydedilemedi: {', '.join(symbols)}"
 
 
+def portfolio_inconsistency_line(names: list[str]) -> str:
+    if not names:
+        return ""
+    return "⚠️ Portföy tutarsızlığı: " + ", ".join(names)
+
+
+def decision_keyboard(signal_id: int) -> dict:
+    def button(label: str, code: str) -> dict:
+        data = f"d:{signal_id}:{code}"
+        return {"text": label, "callback_data": data}
+
+    return {
+        "inline_keyboard": [[
+            button("✅ Aldım", "b"),
+            button("✏️ Farklı aldım", "f"),
+            button("❌ Almadım", "s"),
+        ]]
+    }
+
+
+def build_signal_message(line: SignalLine) -> str:
+    name = display_name(line.symbol, line.asset_type)
+    rows = [
+        f"#{line.signal_id} {name} | Puan {fmt_score(line.score)}",
+        (
+            "Fiyat: "
+            f"{fmt_price(line.price, line.asset_type)} | "
+            f"Öneri: {fmt_quantity(line.quantity, line.asset_type, line.symbol)} "
+            f"({fmt_try(line.spent_try)})"
+        ),
+        f"Stop: {fmt_price(line.stop_price, line.asset_type)}",
+        f"Sebep: {reason_text(line.rules)}",
+    ]
+    if line.low_confidence:
+        rows.append("Düşük güvenli veri")
+    return "\n".join(rows)
+
+
+def build_scan_summary(
+    *,
+    title: str,
+    when: datetime,
+    budget: Decimal,
+    signal_count: int,
+    skipped_short: int,
+    errors: list[dict],
+    warnings: list[dict] | None = None,
+    health: str | None = None,
+    unsaved: list[str] | None = None,
+    inconsistencies: list[str] | None = None,
+) -> str:
+    stamp = when.strftime("%d.%m.%Y %H:%M")
+    header = f"📊 Günlük Tarama ({title}) | {stamp}"
+    notes = _warning_block(warnings or []) + _error_block(errors)
+    if health:
+        notes += "\n" + health
+    failed = _unsaved_line(unsaved or [])
+    clash = portfolio_inconsistency_line(inconsistencies or [])
+    rows = [header, f"Bütçe: {fmt_try(budget)}", f"Sinyal: {signal_count}"]
+    if clash:
+        rows.append(clash)
+    if signal_count == 0:
+        rows.append(failed or "Bugün kriterlere uyan fırsat yok.")
+    elif failed:
+        rows.append(failed)
+    if skipped_short:
+        rows.append(f"Kısa geçmiş nedeniyle atlanan: {skipped_short}")
+    rows.append("⚠️ Yatırım tavsiyesi değildir.")
+    return "\n".join(rows) + notes
+
+
 def build_scan_message(
     *,
     title: str,
@@ -186,44 +266,21 @@ def build_scan_message(
     health: str | None = None,
     unsaved: list[str] | None = None,
 ) -> str:
-    stamp = when.strftime("%d.%m.%Y %H:%M")
-    header = f"📊 Günlük Tarama ({title}) | {stamp}"
-    notes = _warning_block(warnings or []) + _error_block(errors)
-    if health:
-        notes += "\n" + health
-    failed = _unsaved_line(unsaved or [])
+    summary = build_scan_summary(
+        title=title,
+        when=when,
+        budget=budget,
+        signal_count=len(lines),
+        skipped_short=skipped_short,
+        errors=errors,
+        warnings=warnings,
+        health=health,
+        unsaved=unsaved,
+    )
     if not lines:
-        if failed:
-            body = f"{header}\n{failed}\n⚠️ Yatırım tavsiyesi değildir."
-        else:
-            body = f"{header}\nBugün kriterlere uyan fırsat yok.\n⚠️ Yatırım tavsiyesi değildir."
-        if skipped_short:
-            body += f"\nKısa geçmiş nedeniyle atlanan: {skipped_short}"
-        return body + notes
-
-    blocks = [header, f"Bütçe: {fmt_try(budget)}", ""]
-    for index, line in enumerate(lines, start=1):
-        blocks.append(
-            f"{index}) {display_name(line.symbol, line.asset_type)} | Puan {fmt_score(line.score)}"
-        )
-        blocks.append(
-            "Fiyat: "
-            f"{fmt_price(line.price, line.asset_type)} | "
-            f"Öneri: {fmt_quantity(line.quantity, line.asset_type, line.symbol)} "
-            f"({fmt_try(line.spent_try)})"
-        )
-        blocks.append(f"Stop: {fmt_price(line.stop_price, line.asset_type)}")
-        blocks.append(f"Sebep: {reason_text(line.rules)}")
-        blocks.append("")
-    spent = sum((line.spent_try for line in lines), Decimal("0"))
-    leftover = budget - spent
-    blocks.append(f"Toplam: {fmt_try(spent)} | Kalan: {fmt_try(leftover)}")
-    if skipped_short:
-        blocks.append(f"Kısa geçmiş nedeniyle atlanan: {skipped_short}")
-    if failed:
-        blocks.append(failed)
-    blocks.append("⚠️ Yatırım tavsiyesi değildir.")
-    return "\n".join(blocks) + notes
+        return summary
+    details = [build_signal_message(line) for line in lines]
+    return summary + "\n\n" + "\n\n".join(details)
 
 
 def _horizon_label(asset_type: str, days: int) -> str:
@@ -252,20 +309,35 @@ def build_outcome_message(*, when: datetime, lines: list[OutcomeLine], errors: l
 
 
 def send_messages(token: str, chat_id: str, texts: list[str]) -> None:
+    send_outgoing(token, chat_id, [Outgoing(text=text) for text in texts])
+
+
+def send_outgoing(token: str, chat_id: str, items: list[Outgoing]) -> list[tuple[int, int]]:
+    """Butonlu sinyal mesajının Telegram message_id değerini döndürür."""
     url = f"https://api.telegram.org/bot{token}/sendMessage"
-    for text in texts:
-        if not text.strip():
+    linked: list[tuple[int, int]] = []
+    for item in items:
+        if not item.text.strip():
             continue
-        for chunk in split_message(text):
-            _post(url, chat_id, chunk)
+        chunks = split_message(item.text)
+        for index, chunk in enumerate(chunks):
+            markup = item.markup if index == len(chunks) - 1 else None
+            message_id = _post(url, chat_id, chunk, markup)
+            if item.signal_id is not None and index == len(chunks) - 1:
+                linked.append((item.signal_id, message_id))
+    return linked
 
 
-def _post(url: str, chat_id: str, text: str) -> None:
-    def call() -> None:
-        response = requests.post(url, json={"chat_id": chat_id, "text": text}, timeout=30)
+def _post(url: str, chat_id: str, text: str, reply_markup: dict | None = None) -> int:
+    def call() -> int:
+        payload: dict = {"chat_id": chat_id, "text": text}
+        if reply_markup is not None:
+            payload["reply_markup"] = reply_markup
+        response = requests.post(url, json=payload, timeout=30)
         response.raise_for_status()
         body = response.json()
         if not body.get("ok"):
             raise RuntimeError(str(body.get("description", "Telegram hatası")))
+        return int(body["result"]["message_id"])
 
-    with_retry(call)
+    return with_retry(call)

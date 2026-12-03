@@ -7,8 +7,9 @@ from decimal import Decimal
 
 from src.config import DEFAULT_RULE_WEIGHTS
 from src.data.types import Candle
-from src.db.models import Asset, AssetType, Signal, SignalOutcome
+from src.db.models import Asset, AssetType, Signal, SignalDecision, SignalOutcome
 from src.db.repository import asset_type_value
+from src.portfolio.guards import assert_sell_fits
 
 
 class _Nested:
@@ -30,6 +31,8 @@ class MemoryRepository:
         self.assets: list[Asset] = []
         self.prices: dict[int, list[Candle]] = {}
         self.signals: list[Signal] = []
+        self.decisions: list[SignalDecision] = []
+        self.trades: list[dict] = []
         self.outcomes: list[SignalOutcome] = []
         self.weights: dict[str, dict[str, Decimal]] = {}
         self._next_asset = 1
@@ -99,18 +102,52 @@ class MemoryRepository:
     def add_quality_issue(self, **_kwargs: object) -> None:
         return None
 
-    def create_signal(self, **kwargs: object) -> bool:
+    def create_signal(self, **kwargs: object) -> int | None:
         asset_id = int(kwargs["asset_id"])
         signal_date = kwargs["signal_date"]
         for existing in self.signals:
             if existing.asset_id == asset_id and existing.signal_date == signal_date:
-                return False
+                return None
         signal = Signal(id=self._next_signal, created_at=datetime.now(UTC), **kwargs)
         signal.outcomes = []
         signal.asset = next(asset for asset in self.assets if asset.id == asset_id)
         self._next_signal += 1
         self.signals.append(signal)
-        return True
+        return signal.id
+
+    def open_pending_decision(self, signal_id: int) -> None:
+        self.decisions.append(SignalDecision(signal_id=signal_id, status="pending"))
+
+    def set_decision_message(self, signal_id: int, message_id: int) -> None:
+        for decision in self.decisions:
+            if decision.signal_id == signal_id:
+                decision.telegram_message_id = message_id
+
+    def portfolio_inconsistencies(self) -> list[tuple[str, str]]:
+        return []
+
+    def held_quantity(self, asset_id: int) -> Decimal:
+        quantity = Decimal("0")
+        for trade in self.trades:
+            if trade["asset_id"] != asset_id or trade["is_cancelled"]:
+                continue
+            if trade["tx_type"] == "buy":
+                quantity += trade["quantity"]
+            elif trade["tx_type"] == "sell":
+                quantity -= trade["quantity"]
+        return quantity
+
+    def record_sell(self, *, asset_id: int, quantity: Decimal, **_kwargs: object) -> int:
+        assert_sell_fits(self.held_quantity(asset_id), quantity)
+        self.trades.append(
+            {
+                "asset_id": asset_id,
+                "tx_type": "sell",
+                "quantity": quantity,
+                "is_cancelled": False,
+            }
+        )
+        return len(self.trades)
 
     def list_signals(self) -> list[Signal]:
         return list(self.signals)

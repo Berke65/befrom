@@ -2,7 +2,7 @@
 
 from decimal import Decimal
 
-from src.portfolio.budget import BudgetCandidate, allocate, allocation_ratios
+from src.portfolio.budget import BudgetCandidate, allocate, allocation_ratios, applied_stop
 
 
 def _candidate(symbol: str, score: str, price: str = "100", asset_type: str = "stock") -> BudgetCandidate:
@@ -48,6 +48,15 @@ def test_stock_quantity_is_a_whole_lot_and_stop_uses_two_atr() -> None:
     assert item.spent_try == Decimal("12276.50")
     assert item.stop_price == Decimal("268.20")
     assert Decimal("50000") - item.spent_try == Decimal("37723.50")
+
+
+def test_coingecko_stop_is_eight_percent_below_the_price() -> None:
+    stop, low_confidence = applied_stop(Decimal("100"), Decimal("80"), "coingecko")
+    assert stop == Decimal("92")
+    assert low_confidence is True
+    stop, low_confidence = applied_stop(Decimal("100"), Decimal("80"), "binance")
+    assert stop == Decimal("80")
+    assert low_confidence is False
 
 
 def test_crypto_quantity_keeps_decimals() -> None:

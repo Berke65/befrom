@@ -71,8 +71,13 @@ def test_threshold_asset_is_scored_budgeted_saved_and_named(monkeypatch) -> None
     assert stored.price == Decimal(str(stored.indicators_snapshot["close"])).quantize(Decimal("0.00000001"))
     assert stored.suggested_quantity > 0
     assert "AHGAZ" in stats.message
+    assert f"#{stored.id} AHGAZ" in stats.message
     assert "fırsat yok" not in stats.message
     assert "kaydedilemedi" not in stats.message
+    assert repo.decisions[0].status == "pending"
+    assert repo.decisions[0].signal_id == stored.id
+    signal_message = next(item for item in stats.outgoing if item.signal_id == stored.id)
+    assert signal_message.markup["inline_keyboard"][0][0]["callback_data"] == f"d:{stored.id}:b"
 
 
 def test_failed_save_is_named_instead_of_no_opportunity(monkeypatch) -> None:

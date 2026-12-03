@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 import pytest
@@ -187,6 +187,16 @@ def test_oversell_never_leaves_a_negative_quantity(db) -> None:
     assert _money(realized.quantity) == Decimal("100.00")
     assert _money(realized.realized_pnl) == Decimal("200.00")
     assert _money(cash) == Decimal("5200.00")
+    flagged = conn.execute(
+        text(
+            """
+            SELECT COUNT(*)
+            FROM v_trade_ledger
+            WHERE tx_type = 'sell' AND sold_qty < quantity
+            """
+        )
+    ).scalar_one()
+    assert flagged == 1
 
 
 def test_cancelled_buy_is_left_out(db) -> None:
@@ -284,3 +294,41 @@ def test_missed_signal_uses_the_move_since_the_signal(db) -> None:
     assert row.hit_stop is True
     assert _money(row.min_close) == Decimal("30.00")
     assert _money(row.max_close) == Decimal("50.00")
+
+
+def test_repository_refuses_an_oversell(db) -> None:
+    from sqlalchemy.orm import Session
+    from src.db.repository import Repository
+    from src.portfolio.guards import Oversell
+
+    with Session(db) as session:
+        asset_id = session.execute(
+            text(
+                """
+                INSERT INTO assets (symbol, name, asset_type, created_at)
+                VALUES ('GUARD.IS', 'Koruma', 'stock', now())
+                RETURNING id
+                """
+            )
+        ).scalar_one()
+        session.execute(
+            text(
+                """
+                INSERT INTO transactions (
+                    tx_type, asset_id, quantity, price, fee, tx_date, source
+                )
+                VALUES ('buy', :asset_id, 10, 5, 0, DATE '2026-12-01', 'manual')
+                """
+            ),
+            {"asset_id": asset_id},
+        )
+        session.flush()
+        with pytest.raises(Oversell, match="Eldeki miktardan fazla satılamaz"):
+            Repository(session).record_sell(
+                asset_id=asset_id,
+                quantity=Decimal("11"),
+                price=Decimal("6"),
+                tx_date=date(2026, 12, 1),
+                source="manual",
+            )
+        session.rollback()

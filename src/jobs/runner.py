@@ -23,14 +23,17 @@ from src.logging_setup import setup_logging
 from src.notify.healthchecks import ping_mode
 from src.notify.telegram import (
     OutcomeLine,
+    Outgoing,
     SignalLine,
     build_outcome_message,
-    build_scan_message,
+    build_scan_summary,
+    build_signal_message,
+    decision_keyboard,
     display_name,
     health_line,
-    send_messages,
+    send_outgoing,
 )
-from src.portfolio.budget import Allocation, BudgetCandidate, allocate
+from src.portfolio.budget import Allocation, BudgetCandidate, allocate, applied_stop
 from src.validation.quality import QualityIssue, describe, inspect_candles
 
 logger = logging.getLogger(__name__)
@@ -44,6 +47,7 @@ class ScanStats:
     errors: list[dict] = field(default_factory=list)
     warnings: list[dict] = field(default_factory=list)
     message: str = ""
+    outgoing: list[Outgoing] = field(default_factory=list)
 
 
 @dataclass
@@ -176,7 +180,12 @@ def _scan(repo: Repository, settings: Settings, title: str, asset_types: list[st
                     atr=atr,
                 )
             )
-            scored[asset.symbol] = (asset, result, _bar_date(last["date"]))
+            scored[asset.symbol] = (
+                asset,
+                result,
+                _bar_date(last["date"]),
+                candles[-1].source,
+            )
         except Exception as exc:
             logger.exception("%s puanlanamadı", asset.symbol)
             stats.errors.append({"symbol": asset.symbol, "stage": "puan", "message": str(exc)[:500]})
@@ -198,15 +207,20 @@ def _scan(repo: Repository, settings: Settings, title: str, asset_types: list[st
         lines.append(saved)
 
     elapsed = max(0, round(time.monotonic() - started))
-    stats.message = build_scan_message(
+    inconsistent = [
+        display_name(symbol, asset_type)
+        for symbol, asset_type in repo.portfolio_inconsistencies()
+    ]
+    summary = build_scan_summary(
         title=title,
         when=now,
         budget=settings.budget_try,
-        lines=lines,
+        signal_count=len(lines),
         skipped_short=len(stats.skipped_short),
         errors=stats.errors,
         warnings=stats.warnings,
         unsaved=unsaved,
+        inconsistencies=inconsistent,
         health=health_line(
             scanned=stats.scanned,
             warnings=len(stats.warnings),
@@ -214,6 +228,16 @@ def _scan(repo: Repository, settings: Settings, title: str, asset_types: list[st
             elapsed_seconds=elapsed,
         ),
     )
+    stats.outgoing = [Outgoing(text=summary)]
+    for line in lines:
+        stats.outgoing.append(
+            Outgoing(
+                text=build_signal_message(line),
+                signal_id=line.signal_id,
+                markup=decision_keyboard(line.signal_id),
+            )
+        )
+    stats.message = "\n\n".join(item.text for item in stats.outgoing)
     logger.info(
         "%s tarama bitti: incelenen %s, sinyal %s, uyarı %s, hata %s",
         title,
@@ -262,12 +286,13 @@ def _snapshot_price(result: object) -> Decimal:
 def _save_signal(
     repo: Repository, item: Allocation, packed: tuple
 ) -> tuple[SignalLine | None, dict | None]:
-    asset, result, signal_date = packed
+    asset, result, signal_date, source = packed
     rules = [hit.rule for hit in result.hits]
     try:
         price = _snapshot_price(result)
+        stop, low_confidence = applied_stop(price, item.stop_price, source)
         with repo.session.begin_nested():
-            created = repo.create_signal(
+            signal_id = repo.create_signal(
                 asset_id=asset.id,
                 signal_date=signal_date,
                 price=_price(price),
@@ -278,14 +303,15 @@ def _save_signal(
                 indicators_snapshot=result.snapshot,
                 suggested_amount_try=_money(item.spent_try),
                 suggested_quantity=_price(item.quantity),
-                suggested_stop_price=_price(item.stop_price),
+                suggested_stop_price=_price(stop),
             )
+            if signal_id is None:
+                logger.info("%s için bu tarihli sinyal zaten var", item.symbol)
+                return None, None
+            repo.open_pending_decision(signal_id)
     except Exception as exc:
         logger.exception("%s sinyali yazılamadı", item.symbol)
         return None, {"symbol": item.symbol, "stage": "kayit", "message": str(exc)[:500]}
-    if not created:
-        logger.info("%s için bu tarihli sinyal zaten var", item.symbol)
-        return None, None
     return (
         SignalLine(
             symbol=item.symbol,
@@ -294,8 +320,10 @@ def _save_signal(
             price=price,
             quantity=item.quantity,
             spent_try=item.spent_try,
-            stop_price=item.stop_price,
+            stop_price=stop,
             rules=rules,
+            signal_id=signal_id,
+            low_confidence=low_confidence,
         ),
         None,
     )
@@ -478,7 +506,7 @@ def run(mode: str) -> str:
     scanned = 0
     created = 0
     errors: list[dict] = []
-    messages: list[str] = []
+    messages: list[Outgoing] = []
     caught: Exception | None = None
     status = "failed"
     try:
@@ -492,18 +520,18 @@ def run(mode: str) -> str:
             scanned += stats.scanned
             created += stats.created
             errors.extend(stats.errors)
-            messages.append(stats.message)
+            messages.extend(stats.outgoing)
         if mode in {"crypto", "all"}:
             stats = _scan(repo, settings, "Kripto", ["crypto"])
             scanned += stats.scanned
             created += stats.created
             errors.extend(stats.errors)
-            messages.append(stats.message)
+            messages.extend(stats.outgoing)
         if mode in {"evaluate", "all"}:
             evaluated = _evaluate(repo)
             errors.extend(evaluated.errors)
             if evaluated.message:
-                messages.append(evaluated.message)
+                messages.append(Outgoing(text=evaluated.message))
             logger.info("Tamamlanan ölçüm sayısı: %s", evaluated.created)
         status = "partial" if errors else "success"
         _finish(repo, run_log, status, scanned, created, errors)
@@ -519,7 +547,15 @@ def run(mode: str) -> str:
     else:
         if messages and run_log is not None:
             try:
-                send_messages(settings.telegram_token, settings.telegram_chat_id, messages)
+                delivered = send_outgoing(
+                    settings.telegram_token,
+                    settings.telegram_chat_id,
+                    messages,
+                )
+                for signal_id, message_id in delivered:
+                    repo.set_decision_message(signal_id, message_id)
+                if delivered:
+                    session.commit()
             except Exception as exc:
                 logger.exception("Telegram gönderilemedi")
                 errors.append({"symbol": "-", "stage": "telegram", "message": str(exc)[:500]})

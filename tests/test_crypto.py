@@ -98,6 +98,63 @@ def test_price_gap_between_binance_and_btcturk_is_flagged(monkeypatch) -> None:
     assert issue.details["right_source"] == "btcturk"
 
 
+def test_two_percent_gap_between_exchanges_is_flagged(monkeypatch) -> None:
+    _install(
+        monkeypatch,
+        {
+            "data-api.binance.vision": _binance("100", "100"),
+            "graph-api.btcturk.com": _btcturk("100", "102"),
+        },
+    )
+    _candles, issue = fetch_crypto_ohlcv("ETH/TRY")
+    assert issue is not None
+    assert issue.details["right_source"] == "btcturk"
+
+
+def test_two_percent_gap_against_coingecko_is_accepted(monkeypatch) -> None:
+    _install(
+        monkeypatch,
+        {
+            "data-api.binance.vision": _binance("100", "100"),
+            "graph-api.btcturk.com": _rejected(400, "INVALID_REQUEST_ERROR", "https://graph-api.btcturk.com"),
+            "/ohlc": _Response(
+                200,
+                [
+                    [_ms(2024, 6, 1), 100, 100, 100, 100],
+                    [_ms(2024, 6, 2), 102, 102, 102, 102],
+                    [_ms(2024, 6, 3), 102, 102, 102, 102],
+                ],
+                "https://api.coingecko.com/ohlc",
+            ),
+        },
+    )
+    candles, issue = fetch_crypto_ohlcv("ETH/TRY")
+    assert candles[-1].source == "binance"
+    assert issue is None
+
+
+def test_four_percent_gap_against_coingecko_is_flagged(monkeypatch) -> None:
+    _install(
+        monkeypatch,
+        {
+            "data-api.binance.vision": _binance("100", "100"),
+            "graph-api.btcturk.com": _rejected(400, "INVALID_REQUEST_ERROR", "https://graph-api.btcturk.com"),
+            "/ohlc": _Response(
+                200,
+                [
+                    [_ms(2024, 6, 1), 100, 100, 100, 100],
+                    [_ms(2024, 6, 2), 104, 104, 104, 104],
+                    [_ms(2024, 6, 3), 104, 104, 104, 104],
+                ],
+                "https://api.coingecko.com/ohlc",
+            ),
+        },
+    )
+    _candles, issue = fetch_crypto_ohlcv("ETH/TRY")
+    assert issue is not None
+    assert issue.details["right_source"] == "coingecko"
+
+
 def test_btcturk_becomes_primary_when_binance_is_blocked(monkeypatch) -> None:
     _install(
         monkeypatch,

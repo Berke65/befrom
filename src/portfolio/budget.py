@@ -70,6 +70,13 @@ def _stop(price: Decimal, atr: Decimal) -> Decimal:
     return stop
 
 
+def applied_stop(price: Decimal, atr_stop: Decimal, source: str) -> tuple[Decimal, bool]:
+    """CoinGecko mumunda ATR güvenilir değil; stop fiyatın %8 altıdır."""
+    if source == "coingecko":
+        return price * Decimal("0.92"), True
+    return atr_stop, False
+
+
 def allocate(
     candidates: list[BudgetCandidate],
     budget: Decimal,

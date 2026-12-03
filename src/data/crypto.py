@@ -20,6 +20,7 @@ from decimal import Decimal
 import requests
 
 from src.config import (
+    CROSSCHECK_COINGECKO_MAX_DIFF,
     CROSSCHECK_MAX_DIFF,
     OHLCV_LIMIT,
     RETRY_ATTEMPTS,
@@ -280,7 +281,10 @@ def _compare_closes(
         )
         return None
     gap = abs(last.close / match.close - 1)
-    if gap <= CROSSCHECK_MAX_DIFF:
+    limit = CROSSCHECK_MAX_DIFF
+    if "coingecko" in (left_source, right_source):
+        limit = CROSSCHECK_COINGECKO_MAX_DIFF
+    if gap <= limit:
         return None
     return divergence_issue(
         issue_date=last.date,

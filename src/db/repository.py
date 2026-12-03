@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, selectinload
 
@@ -18,8 +18,11 @@ from src.db.models import (
     RuleWeight,
     RunLog,
     Signal,
+    SignalDecision,
     SignalOutcome,
+    Transaction,
 )
+from src.portfolio.guards import assert_sell_fits
 
 _PRICE_CHUNK = 500
 
@@ -194,8 +197,8 @@ class Repository:
         suggested_amount_try: Decimal,
         suggested_quantity: Decimal,
         suggested_stop_price: Decimal,
-    ) -> bool:
-        """Aynı gün tekrar yazılmaz. True yeni satır demektir."""
+    ) -> int | None:
+        """Aynı gün tekrar yazılmaz. Yeni satırın kimliğini döndürür."""
         table = Signal.__table__
         stmt = (
             pg_insert(table)
@@ -214,7 +217,69 @@ class Repository:
             .on_conflict_do_nothing(index_elements=["asset_id", "signal_date"])
             .returning(table.c.id)
         )
-        return self.session.execute(stmt).scalar_one_or_none() is not None
+        return self.session.execute(stmt).scalar_one_or_none()
+
+    def open_pending_decision(self, signal_id: int) -> None:
+        table = SignalDecision.__table__
+        self.session.execute(pg_insert(table).values(signal_id=signal_id, status="pending"))
+
+    def set_decision_message(self, signal_id: int, message_id: int) -> None:
+        decision = self.session.get(SignalDecision, signal_id)
+        if decision is not None:
+            decision.telegram_message_id = message_id
+
+    def portfolio_inconsistencies(self) -> list[tuple[str, str]]:
+        """Fazla satış view'da kısılır; burada görünür kalır."""
+        rows = self.session.execute(
+            text(
+                """
+                SELECT DISTINCT a.symbol, a.asset_type::text AS asset_type
+                FROM v_trade_ledger l
+                JOIN assets a ON a.id = l.asset_id
+                WHERE l.tx_type = 'sell'
+                  AND l.sold_qty < l.quantity
+                ORDER BY a.symbol
+                """
+            )
+        ).all()
+        return [(row.symbol, row.asset_type) for row in rows]
+
+    def held_quantity(self, asset_id: int) -> Decimal:
+        value = self.session.execute(
+            text("SELECT quantity FROM v_positions WHERE asset_id = :asset_id"),
+            {"asset_id": asset_id},
+        ).scalar_one_or_none()
+        if value is None:
+            return Decimal("0")
+        return Decimal(value)
+
+    def record_sell(
+        self,
+        *,
+        asset_id: int,
+        quantity: Decimal,
+        price: Decimal,
+        tx_date: date,
+        source: str,
+        fee: Decimal = Decimal("0"),
+        signal_id: int | None = None,
+        note: str | None = None,
+    ) -> int:
+        assert_sell_fits(self.held_quantity(asset_id), quantity)
+        row = Transaction(
+            tx_type="sell",
+            asset_id=asset_id,
+            quantity=quantity,
+            price=price,
+            fee=fee,
+            tx_date=tx_date,
+            signal_id=signal_id,
+            source=source,
+            note=note,
+        )
+        self.session.add(row)
+        self.session.flush()
+        return int(row.id)
 
     def list_signals(self) -> list[Signal]:
         stmt = (

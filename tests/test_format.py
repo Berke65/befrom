@@ -11,7 +11,10 @@ from src.data.stocks import candles_from_ohlcv_frame, extract_symbol_frame
 from src.notify.telegram import (
     SignalLine,
     build_scan_message,
+    build_scan_summary,
+    decision_keyboard,
     fmt_try,
+    portfolio_inconsistency_line,
     split_message,
 )
 
@@ -36,30 +39,47 @@ def test_empty_scan_message_is_short() -> None:
 
 
 def test_scan_message_lists_lot_stop_and_reason() -> None:
+    line = SignalLine(
+        symbol="THYAO.IS",
+        asset_type="stock",
+        score=Decimal("7"),
+        price=Decimal("285.50"),
+        quantity=Decimal("35"),
+        spent_try=Decimal("9992"),
+        stop_price=Decimal("268.20"),
+        rules=["trend_up", "pullback_sma50", "macd_cross_up"],
+        signal_id=42,
+    )
     text = build_scan_message(
         title="BIST",
         when=datetime(2026, 12, 3, 18, 30),
         budget=Decimal("50000"),
-        lines=[
-            SignalLine(
-                symbol="THYAO.IS",
-                asset_type="stock",
-                score=Decimal("7"),
-                price=Decimal("285.50"),
-                quantity=Decimal("35"),
-                spent_try=Decimal("9992"),
-                stop_price=Decimal("268.20"),
-                rules=["trend_up", "pullback_sma50", "macd_cross_up"],
-            )
-        ],
+        lines=[line],
         skipped_short=0,
         errors=[],
     )
-    assert "1) THYAO | Puan 7" in text
+    assert "Sinyal: 1" in text
+    assert "#42 THYAO | Puan 7" in text
     assert "Fiyat: 285,50 TL | Öneri: 35 lot (9.992 TL)" in text
     assert "Stop: 268,20 TL" in text
     assert "Yükselen trend, SMA50'ye geri çekilme, MACD kesişimi" in text
-    assert "Toplam: 9.992 TL | Kalan: 40.008 TL" in text
+    buttons = decision_keyboard(42)["inline_keyboard"][0]
+    assert [item["callback_data"] for item in buttons] == ["d:42:b", "d:42:f", "d:42:s"]
+    assert all(len(item["callback_data"].encode()) <= 64 for item in buttons)
+
+
+def test_summary_names_a_portfolio_inconsistency() -> None:
+    text = build_scan_summary(
+        title="BIST",
+        when=datetime(2026, 12, 3, 18, 30),
+        budget=Decimal("50000"),
+        signal_count=0,
+        skipped_short=0,
+        errors=[],
+        inconsistencies=["AHGAZ"],
+    )
+    assert portfolio_inconsistency_line(["AHGAZ"]) == "⚠️ Portföy tutarsızlığı: AHGAZ"
+    assert "⚠️ Portföy tutarsızlığı: AHGAZ" in text
 
 
 def test_long_message_is_split_on_the_telegram_limit() -> None:
