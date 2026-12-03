@@ -9,6 +9,7 @@ from decimal import Decimal
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     Date,
     DateTime,
     Enum,
@@ -17,8 +18,10 @@ from sqlalchemy import (
     Integer,
     Numeric,
     String,
+    Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -179,5 +182,73 @@ class DataQualityIssue(Base):
     details: Mapped[dict] = mapped_column(JSONB, nullable=False)
     excluded_until: Mapped[date | None] = mapped_column(Date)
     created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class Transaction(Base):
+    """Alış, satış ve nakit hareketi. İptal edilen satır view'lara girmez."""
+
+    __tablename__ = "transactions"
+    __table_args__ = (
+        CheckConstraint(
+            "tx_type IN ('buy', 'sell', 'deposit', 'withdraw')",
+            name="ck_transactions_tx_type",
+        ),
+        CheckConstraint("source IN ('button', 'manual')", name="ck_transactions_source"),
+        Index("ix_transactions_asset_date", "asset_id", "tx_date", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    tx_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    asset_id: Mapped[int | None] = mapped_column(ForeignKey("assets.id"))
+    quantity: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=False)
+    price: Mapped[Decimal | None] = mapped_column(Numeric(20, 8))
+    fee: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False, server_default="0")
+    tx_date: Mapped[date] = mapped_column(Date, nullable=False)
+    signal_id: Mapped[int | None] = mapped_column(ForeignKey("signals.id"))
+    source: Mapped[str] = mapped_column(String(16), nullable=False)
+    note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    is_cancelled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
+
+
+class SignalDecision(Base):
+    __tablename__ = "signal_decisions"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'bought', 'bought_different', 'skipped', 'expired')",
+            name="ck_signal_decisions_status",
+        ),
+    )
+
+    signal_id: Mapped[int] = mapped_column(ForeignKey("signals.id"), primary_key=True)
+    status: Mapped[str] = mapped_column(String(24), nullable=False)
+    quantity: Mapped[Decimal | None] = mapped_column(Numeric(20, 8))
+    price: Mapped[Decimal | None] = mapped_column(Numeric(20, 8))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reminder_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    telegram_message_id: Mapped[int | None] = mapped_column(BigInteger)
+    transaction_id: Mapped[int | None] = mapped_column(ForeignKey("transactions.id"))
+
+
+class ChatState(Base):
+    __tablename__ = "chat_state"
+
+    chat_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    state: Mapped[str] = mapped_column(String(32), nullable=False)
+    payload: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class ProcessedUpdate(Base):
+    __tablename__ = "processed_updates"
+
+    update_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    processed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
