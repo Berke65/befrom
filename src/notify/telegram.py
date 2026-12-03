@@ -168,6 +168,12 @@ def _error_block(errors: list[dict]) -> str:
     return "\n\n⚠️ Hatalar\n" + "\n".join(rows)
 
 
+def _unsaved_line(symbols: list[str]) -> str:
+    if not symbols:
+        return ""
+    return f"⚠️ {len(symbols)} sinyal bulundu ama kaydedilemedi: {', '.join(symbols)}"
+
+
 def build_scan_message(
     *,
     title: str,
@@ -178,14 +184,19 @@ def build_scan_message(
     errors: list[dict],
     warnings: list[dict] | None = None,
     health: str | None = None,
+    unsaved: list[str] | None = None,
 ) -> str:
     stamp = when.strftime("%d.%m.%Y %H:%M")
     header = f"📊 Günlük Tarama ({title}) | {stamp}"
     notes = _warning_block(warnings or []) + _error_block(errors)
     if health:
         notes += "\n" + health
+    failed = _unsaved_line(unsaved or [])
     if not lines:
-        body = f"{header}\nBugün kriterlere uyan fırsat yok.\n⚠️ Yatırım tavsiyesi değildir."
+        if failed:
+            body = f"{header}\n{failed}\n⚠️ Yatırım tavsiyesi değildir."
+        else:
+            body = f"{header}\nBugün kriterlere uyan fırsat yok.\n⚠️ Yatırım tavsiyesi değildir."
         if skipped_short:
             body += f"\nKısa geçmiş nedeniyle atlanan: {skipped_short}"
         return body + notes
@@ -209,6 +220,8 @@ def build_scan_message(
     blocks.append(f"Toplam: {fmt_try(spent)} | Kalan: {fmt_try(leftover)}")
     if skipped_short:
         blocks.append(f"Kısa geçmiş nedeniyle atlanan: {skipped_short}")
+    if failed:
+        blocks.append(failed)
     blocks.append("⚠️ Yatırım tavsiyesi değildir.")
     return "\n".join(blocks) + notes
 

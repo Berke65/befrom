@@ -1,0 +1,136 @@
+"""Repository ile aynı yazma ve okuma yüzeyi. Ağ ve veritabanı kullanmaz."""
+
+from __future__ import annotations
+
+from datetime import UTC, date, datetime
+from decimal import Decimal
+
+from src.config import DEFAULT_RULE_WEIGHTS
+from src.data.types import Candle
+from src.db.models import Asset, AssetType, Signal, SignalOutcome
+from src.db.repository import asset_type_value
+
+
+class _Nested:
+    def __enter__(self) -> _Nested:
+        return self
+
+    def __exit__(self, *_args: object) -> bool:
+        return False
+
+
+class _Session:
+    def begin_nested(self) -> _Nested:
+        return _Nested()
+
+
+class MemoryRepository:
+    def __init__(self) -> None:
+        self.session = _Session()
+        self.assets: list[Asset] = []
+        self.prices: dict[int, list[Candle]] = {}
+        self.signals: list[Signal] = []
+        self.outcomes: list[SignalOutcome] = []
+        self.weights: dict[str, dict[str, Decimal]] = {}
+        self._next_asset = 1
+        self._next_signal = 1
+        self._next_outcome = 1
+
+    def add_asset(
+        self,
+        *,
+        symbol: str,
+        name: str,
+        asset_type: AssetType,
+        is_active: bool = True,
+        is_benchmark: bool = False,
+    ) -> Asset:
+        asset = Asset(
+            id=self._next_asset,
+            symbol=symbol,
+            name=name,
+            asset_type=asset_type,
+            is_bist30=False,
+            is_bist100=asset_type == AssetType.stock and not is_benchmark,
+            is_active=is_active,
+            is_benchmark=is_benchmark,
+            created_at=datetime.now(UTC),
+        )
+        self._next_asset += 1
+        self.assets.append(asset)
+        return asset
+
+    def list_active(self, asset_types: list[str]) -> list[Asset]:
+        return [
+            asset
+            for asset in self.assets
+            if asset.is_active and asset_type_value(asset.asset_type) in asset_types
+        ]
+
+    def list_benchmarks(self) -> list[Asset]:
+        return [asset for asset in self.assets if asset.is_benchmark]
+
+    def upsert_prices(self, asset_id: int, candles: list[Candle]) -> None:
+        existing = {candle.date: candle for candle in self.prices.get(asset_id, [])}
+        for candle in candles:
+            existing[candle.date] = candle
+        self.prices[asset_id] = [existing[day] for day in sorted(existing)]
+
+    def get_prices(self, asset_id: int) -> list[Candle]:
+        return list(self.prices.get(asset_id, []))
+
+    def is_signal_blocked(self, asset_id: int, today: date) -> bool:
+        return False
+
+    def exclusion_until(self, asset_id: int, today: date) -> date | None:
+        return None
+
+    def get_weights(self, asset_type: str) -> dict[str, Decimal]:
+        stored = self.weights.get(asset_type)
+        if stored is not None:
+            return dict(stored)
+        return dict(DEFAULT_RULE_WEIGHTS)
+
+    def has_recent_signal(self, asset_id: int, since: date) -> bool:
+        return any(
+            signal.asset_id == asset_id and signal.signal_date >= since for signal in self.signals
+        )
+
+    def add_quality_issue(self, **_kwargs: object) -> None:
+        return None
+
+    def create_signal(self, **kwargs: object) -> bool:
+        asset_id = int(kwargs["asset_id"])
+        signal_date = kwargs["signal_date"]
+        for existing in self.signals:
+            if existing.asset_id == asset_id and existing.signal_date == signal_date:
+                return False
+        signal = Signal(id=self._next_signal, created_at=datetime.now(UTC), **kwargs)
+        signal.outcomes = []
+        signal.asset = next(asset for asset in self.assets if asset.id == asset_id)
+        self._next_signal += 1
+        self.signals.append(signal)
+        return True
+
+    def list_signals(self) -> list[Signal]:
+        return list(self.signals)
+
+    def get_by_symbol(self, symbol: str) -> Asset | None:
+        return next((asset for asset in self.assets if asset.symbol == symbol), None)
+
+    def get_by_ids(self, asset_ids: list[int]) -> list[Asset]:
+        wanted = set(asset_ids)
+        return [asset for asset in self.assets if asset.id in wanted]
+
+    def add_outcome(self, **kwargs: object) -> bool:
+        signal_id = int(kwargs["signal_id"])
+        horizon = int(kwargs["horizon_days"])
+        for existing in self.outcomes:
+            if existing.signal_id == signal_id and existing.horizon_days == horizon:
+                return False
+        outcome = SignalOutcome(id=self._next_outcome, **kwargs)
+        self._next_outcome += 1
+        self.outcomes.append(outcome)
+        signal = next(item for item in self.signals if item.id == signal_id)
+        signal.outcomes.append(outcome)
+        return True

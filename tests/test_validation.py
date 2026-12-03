@@ -5,7 +5,7 @@ from decimal import Decimal
 
 from src.data.types import Candle
 from src.validation.calendar import session_date
-from src.validation.quality import inspect_candles
+from src.validation.quality import describe, inspect_candles
 
 
 def _candle(day: date, close: str, open_: str | None = None) -> Candle:
@@ -61,6 +61,24 @@ def test_nan_price_is_invalid() -> None:
         now=now,
     )
     assert issues[0].issue_type == "invalid_price"
+
+
+def test_silver_eight_percent_equality_is_allowed() -> None:
+    now = datetime.fromisoformat("2026-12-02T19:00:00+03:00")
+    allowed = inspect_candles(
+        [_candle(date(2026, 12, 1), "100"), _candle(date(2026, 12, 2), "108")],
+        asset_type="commodity",
+        now=now,
+    )
+    assert [issue.issue_type for issue in allowed] == []
+    flagged = inspect_candles(
+        [_candle(date(2026, 12, 1), "65.24380246"), _candle(date(2026, 12, 2), "70.46638782")],
+        asset_type="commodity",
+        now=now,
+    )
+    assert flagged[0].issue_type == "suspicious_move"
+    assert Decimal(flagged[0].details["change_pct"]) > Decimal("8")
+    assert "8,0047" in describe(flagged[0])
 
 
 def test_stock_bar_from_the_previous_session_is_stale_after_close() -> None:

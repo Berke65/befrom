@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from decimal import Decimal
 
 from src.config import SILVER_FUTURES_SYMBOL, SILVER_SYMBOL, USDTRY_SYMBOL
 from src.data.candles import closed_candles
@@ -15,6 +16,40 @@ from src.validation.quality import QualityIssue
 logger = logging.getLogger(__name__)
 
 _SESSION_SYMBOLS = {SILVER_FUTURES_SYMBOL, USDTRY_SYMBOL, SILVER_SYMBOL}
+
+
+def _log_silver_window(silver_usd: list[Candle], usdtry: list[Candle]) -> None:
+    """Son 10 günün ons, kur ve gram kapanışını tam hassasiyetle yazar.
+
+    Tarihler birebir eşleşmeyen günler gram hesabına girmez; ileri doldurma yoktur.
+    """
+    si = {candle.date: candle.close for candle in silver_usd}
+    fx = {candle.date: candle.close for candle in usdtry}
+    gram = silver_gram_candles(silver_usd, usdtry)
+    window = gram[-10:]
+    logger.info("Gram gümüş son %s gün: tarih SI=F USDTRY gram değişim%%", len(window))
+    previous = gram[-11] if len(gram) > 10 else None
+    for bar in window:
+        change = "-"
+        if previous is not None and previous.close > 0:
+            change = format((bar.close / previous.close - 1) * Decimal("100"), "f")
+        logger.info(
+            "%s SI=%s USDTRY=%s gram=%s değişim=%s",
+            bar.date.isoformat(),
+            format(si[bar.date], "f"),
+            format(fx[bar.date], "f"),
+            format(bar.close, "f"),
+            change,
+        )
+        previous = bar
+    if not window:
+        return
+    start = window[0].date
+    recent = [day for day in sorted(set(si) | set(fx)) if day >= start]
+    only_si = [day.isoformat() for day in recent if day in si and day not in fx]
+    only_fx = [day.isoformat() for day in recent if day in fx and day not in si]
+    logger.info("Son pencerede yalnız SI=F: %s", only_si or "yok")
+    logger.info("Son pencerede yalnız USDTRY: %s", only_fx or "yok")
 
 
 def _error(symbol: str, message: str) -> dict[str, str]:
@@ -68,6 +103,7 @@ def collect_prices(
         silver_usd = result.get(SILVER_FUTURES_SYMBOL, [])
         usdtry = result.get(USDTRY_SYMBOL, [])
         if silver_usd and usdtry:
+            _log_silver_window(silver_usd, usdtry)
             silver = closed_candles(
                 silver_gram_candles(silver_usd, usdtry),
                 asset_type="commodity",

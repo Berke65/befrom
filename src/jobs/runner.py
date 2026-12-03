@@ -180,6 +180,7 @@ def _scan(repo: Repository, settings: Settings, title: str, asset_types: list[st
             stats.errors.append({"symbol": asset.symbol, "stage": "puan", "message": str(exc)[:500]})
 
     lines: list[SignalLine] = []
+    unsaved: list[str] = []
     for item in allocate(candidates, settings.budget_try):
         if item.quantity <= 0 or item.spent_try <= 0:
             logger.info("%s için tam adet çıkmadı, sinyal yazılmadı", item.symbol)
@@ -187,6 +188,7 @@ def _scan(repo: Repository, settings: Settings, title: str, asset_types: list[st
         saved, error = _save_signal(repo, item, scored[item.symbol])
         if error is not None:
             stats.errors.append(error)
+            unsaved.append(display_name(item.symbol, item.asset_type))
             continue
         if saved is None:
             continue
@@ -202,6 +204,7 @@ def _scan(repo: Repository, settings: Settings, title: str, asset_types: list[st
         skipped_short=len(stats.skipped_short),
         errors=stats.errors,
         warnings=stats.warnings,
+        unsaved=unsaved,
         health=health_line(
             scanned=stats.scanned,
             warnings=len(stats.warnings),
@@ -246,17 +249,26 @@ def _remember_issues(
     logger.info("%s sinyal dışı: %s", asset.symbol, message)
 
 
+def _snapshot_price(result: object) -> Decimal:
+    """Kayıt fiyatı, bütçe nesnesinde değil gösterge anlık görüntüsündedir."""
+    snapshot = result.snapshot
+    if "close" not in snapshot:
+        raise KeyError("Gösterge anlık görüntüsünde close yok")
+    return Decimal(str(snapshot["close"]))
+
+
 def _save_signal(
     repo: Repository, item: Allocation, packed: tuple
 ) -> tuple[SignalLine | None, dict | None]:
     asset, result, signal_date = packed
     rules = [hit.rule for hit in result.hits]
     try:
+        price = _snapshot_price(result)
         with repo.session.begin_nested():
             created = repo.create_signal(
                 asset_id=asset.id,
                 signal_date=signal_date,
-                price=_price(item.price),
+                price=_price(price),
                 total_score=_money(item.score),
                 triggered_rules=[
                     {"rule": hit.rule, "weight": float(hit.weight)} for hit in result.hits
@@ -277,7 +289,7 @@ def _save_signal(
             symbol=item.symbol,
             asset_type=item.asset_type,
             score=item.score,
-            price=item.price,
+            price=price,
             quantity=item.quantity,
             spent_try=item.spent_try,
             stop_price=item.stop_price,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -15,6 +16,8 @@ from src.config import (
 )
 from src.data.types import Candle
 from src.validation.calendar import add_sessions, session_date
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -111,14 +114,24 @@ def inspect_candles(
         until = exclusion_until(current.date, asset_type)
         if until < today:
             continue
+        change_pct = change * Decimal("100")
+        logger.info(
+            "Şüpheli sıçrama %s %s: %s -> %s, değişim %s%%, sınır %s%%",
+            asset_type,
+            current.date.isoformat(),
+            previous.close,
+            current.close,
+            format(change_pct, "f"),
+            format(limit * Decimal("100"), "f"),
+        )
         issues.append(
             QualityIssue(
                 issue_type="suspicious_move",
                 issue_date=current.date,
                 details={
-                    "previous_close": float(previous.close),
-                    "close": float(current.close),
-                    "change_pct": float((change * 100).quantize(Decimal("0.01"))),
+                    "previous_close": format(previous.close, "f"),
+                    "close": format(current.close, "f"),
+                    "change_pct": format(change_pct, "f"),
                 },
                 excluded_until=until,
             )
@@ -145,8 +158,8 @@ def divergence_issue(
     )
 
 
-def _pct_text(value: object) -> str:
-    number = Decimal(str(value)).quantize(Decimal("0.01"))
+def _pct_text(value: object, places: str = "0.01") -> str:
+    number = Decimal(str(value)).quantize(Decimal(places))
     return f"{number}".replace(".", ",")
 
 
@@ -159,7 +172,10 @@ def describe(issue: QualityIssue) -> str:
         return f"son veri {last}, beklenen {expected}"
     if issue.issue_type == "suspicious_move":
         until = issue.excluded_until.strftime("%d.%m.%Y") if issue.excluded_until else ""
-        return f"kapanış %{_pct_text(issue.details['change_pct'])} değişti, {until} tarihine kadar sinyal yok"
+        return (
+            f"kapanış %{_pct_text(issue.details['change_pct'], '0.0001')} değişti, "
+            f"{until} tarihine kadar sinyal yok"
+        )
     if issue.issue_type == "price_divergence":
         return f"Binance ve BtcTurk kapanışı %{_pct_text(issue.details['gap_pct'])} ayrıştı"
     return issue.issue_type
