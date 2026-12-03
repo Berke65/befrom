@@ -182,20 +182,20 @@ def test_oversell_never_leaves_a_negative_quantity(db) -> None:
             {"id": asset_id},
         ).one()
         cash = conn.execute(text("SELECT cash FROM v_cash")).scalar_one()
+        flagged = conn.execute(
+            text(
+                """
+                SELECT COUNT(*)
+                FROM v_trade_ledger
+                WHERE tx_type = 'sell' AND sold_qty < quantity
+                """
+            )
+        ).scalar_one()
     assert negative == 0
     assert held == 0
     assert _money(realized.quantity) == Decimal("100.00")
     assert _money(realized.realized_pnl) == Decimal("200.00")
     assert _money(cash) == Decimal("5200.00")
-    flagged = conn.execute(
-        text(
-            """
-            SELECT COUNT(*)
-            FROM v_trade_ledger
-            WHERE tx_type = 'sell' AND sold_qty < quantity
-            """
-        )
-    ).scalar_one()
     assert flagged == 1
 
 
