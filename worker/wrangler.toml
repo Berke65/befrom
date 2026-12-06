@@ -4,6 +4,9 @@ compatibility_date = "2026-12-01"
 compatibility_flags = ["nodejs_compat"]
 workers_dev = true
 
+[triggers]
+crons = ["*/15 * * * *"]
+
 [observability]
 enabled = true
 head_sampling_rate = 1
@@ -14,3 +17,4 @@ invocation_logs = true
 
 # Sırlar repoda durmaz. deploy_worker.yml şunları Worker secret olarak yükler:
 # DATABASE_URL, TELEGRAM_TOKEN, TELEGRAM_CHAT_ID, TELEGRAM_WEBHOOK_SECRET.
+# GITHUB_DISPATCH_TOKEN ayrıca wrangler secret put ile verilir.

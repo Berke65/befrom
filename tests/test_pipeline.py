@@ -203,3 +203,47 @@ def test_divergent_crypto_is_not_scored(monkeypatch) -> None:
 
     assert repo.signals == []
     assert "binance ve btcturk kapanışı %11,56 ayrıştı, atlandı" in stats.message
+
+
+def _one(day: date, close: str = "10") -> list[Candle]:
+    price = Decimal(close)
+    return [Candle(date=day, open=price, high=price, low=price, close=price, volume=Decimal("1"))]
+
+
+def test_bist_defers_when_most_stocks_are_behind(monkeypatch) -> None:
+    _freeze_scan(monkeypatch, "2026-12-04T18:40:00+03:00")
+    repo = MemoryRepository()
+    names = ["AAA.IS", "BBB.IS", "CCC.IS"]
+    assets = [repo.add_asset(symbol=name, name=name, asset_type=AssetType.stock) for name in names]
+    _feed(
+        monkeypatch,
+        {
+            assets[0].symbol: _one(date(2026, 12, 3)),
+            assets[1].symbol: _one(date(2026, 12, 3)),
+            assets[2].symbol: _one(date(2026, 12, 4)),
+        },
+    )
+
+    stats = _scan(repo, _settings(), "BIST", ["stock"], defer_bist=True)
+
+    assert stats.deferred is True
+    assert stats.outgoing == []
+    assert repo.signals == []
+
+
+def test_bist_half_stale_still_runs(monkeypatch) -> None:
+    _freeze_scan(monkeypatch, "2026-12-04T18:40:00+03:00")
+    repo = MemoryRepository()
+    stale = repo.add_asset(symbol="AAA.IS", name="A", asset_type=AssetType.stock)
+    fresh = repo.add_asset(symbol="BBB.IS", name="B", asset_type=AssetType.stock)
+    _feed(
+        monkeypatch,
+        {
+            stale.symbol: _one(date(2026, 12, 3)),
+            fresh.symbol: _one(date(2026, 12, 4)),
+        },
+    )
+
+    stats = _scan(repo, _settings(), "BIST", ["stock"], defer_bist=True)
+
+    assert stats.deferred is False

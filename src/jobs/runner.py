@@ -21,6 +21,7 @@ from src.db.schema_guard import SCHEMA_SKIP_TEXT, code_revision, schema_matches
 from src.db.session import get_session_factory
 from src.evaluation.outcomes import horizons_for, measure, select_window, uses_calendar_days
 from src.evaluation.reminders import follow_pending_decisions
+from src.jobs.slots import is_final_attempt
 from src.logging_setup import setup_logging
 from src.notify.healthchecks import ping_mode
 from src.notify.telegram import (
@@ -51,6 +52,7 @@ class ScanStats:
     warnings: list[dict] = field(default_factory=list)
     message: str = ""
     outgoing: list[Outgoing] = field(default_factory=list)
+    deferred: bool = False
 
 
 @dataclass
@@ -116,7 +118,28 @@ def _store_prices(
     return issues
 
 
-def _scan(repo: Repository, settings: Settings, title: str, asset_types: list[str]) -> ScanStats:
+def _stocks_are_behind(repo: Repository, assets: list[Asset], now: datetime) -> bool:
+    stocks = [asset for asset in assets if asset_type_value(asset.asset_type) == "stock"]
+    if not stocks:
+        return False
+    stale = 0
+    for asset in stocks:
+        candles = closed_candles(repo.get_prices(asset.id), asset_type="stock", now=now)
+        issues = inspect_candles(candles, asset_type="stock", now=now)
+        if any(issue.issue_type == "stale_date" for issue in issues):
+            stale += 1
+    return stale * 2 > len(stocks)
+
+
+def _scan(
+    repo: Repository,
+    settings: Settings,
+    title: str,
+    asset_types: list[str],
+    *,
+    defer_bist: bool = False,
+    manual: bool = False,
+) -> ScanStats:
     started = time.monotonic()
     stats = ScanStats()
     now = datetime.now(TIMEZONE)
@@ -127,6 +150,10 @@ def _scan(repo: Repository, settings: Settings, title: str, asset_types: list[st
         price_assets.extend(repo.list_benchmarks())
     price_assets = _dedupe(price_assets)
     fetched_issues = _store_prices(repo, price_assets, stats.errors)
+    if defer_bist and _stocks_are_behind(repo, trade_assets, now):
+        stats.deferred = True
+        logger.info("BIST verisi geride, slot bekliyor")
+        return stats
 
     since = cooldown_since(today)
     weights_cache: dict[str, dict[str, Decimal]] = {}
@@ -224,6 +251,7 @@ def _scan(repo: Repository, settings: Settings, title: str, asset_types: list[st
         errors=stats.errors,
         warnings=stats.warnings,
         scanned=stats.scanned,
+        manual=manual,
         unsaved=unsaved,
         inconsistencies=inconsistent,
         health=health_line(
@@ -334,7 +362,7 @@ def _save_signal(
     )
 
 
-def _evaluate(repo: Repository) -> EvalStats:
+def _evaluate(repo: Repository, *, manual: bool = False) -> EvalStats:
     stats = EvalStats()
     today = datetime.now(TIMEZONE).date()
     pending: list[tuple] = []
@@ -435,6 +463,7 @@ def _evaluate(repo: Repository) -> EvalStats:
             when=datetime.now(TIMEZONE),
             lines=lines,
             errors=stats.errors,
+            manual=manual,
         )
         stats.outgoing.append(Outgoing(text=stats.message))
     stats.outgoing.extend(follow_pending_decisions(repo, today))
@@ -506,7 +535,7 @@ def _note_late_error(run_id: int, status: str, scanned: int, created: int, error
 def run(mode: str, *, slot: str | None = None, manual: bool = False) -> str:
     setup_logging()
     settings = get_settings()
-    logger.info("%s çalışması başlıyor slot=%s elle=%s", mode, slot or "-", manual)
+    logger.info("%s çalışması başlıyor slot=%s", mode, slot or "-")
     session = None
     run_log = None
     scanned = 0
@@ -515,7 +544,8 @@ def run(mode: str, *, slot: str | None = None, manual: bool = False) -> str:
     messages: list[Outgoing] = []
     caught: Exception | None = None
     status = "failed"
-    skip_ping = False
+    hc_event: str | None = "fail"
+    claimed = False
     try:
         session = get_session_factory()()
         repo = Repository(session)
@@ -530,42 +560,77 @@ def run(mode: str, *, slot: str | None = None, manual: bool = False) -> str:
             except Exception:
                 logger.exception("Şema uyarısı gönderilemedi")
             status = "success"
-            skip_ping = True
+            hc_event = None
+        elif slot and not manual and not repo.claim_slot(slot):
+            session.commit()
+            status = "success"
+            hc_event = "success"
         else:
-            ping_mode(mode, "start", _hc_urls(settings))
+            claimed = bool(slot) and not manual
             run_log = repo.start_run(mode)
             seed_assets(repo)
             seed_rule_weights(repo)
+            now = datetime.now(TIMEZONE)
+            defer_bist = bool(slot) and not manual and mode == "bist" and not is_final_attempt(slot, now)
+            deferred = False
             if mode in {"bist", "all"}:
-                stats = _scan(repo, settings, "BIST", ["stock", "commodity"])
+                stats = _scan(
+                    repo,
+                    settings,
+                    "BIST",
+                    ["stock", "commodity"],
+                    defer_bist=defer_bist,
+                    manual=manual,
+                )
+                if stats.deferred:
+                    deferred = True
+                    if slot:
+                        repo.set_slot_status(slot, "waiting")
+                    if run_log is not None:
+                        _finish(repo, run_log, "waiting", 0, 0, [])
+                    session.commit()
+                    status = "success"
+                    hc_event = None
+                else:
+                    scanned += stats.scanned
+                    created += stats.created
+                    errors.extend(stats.errors)
+                    messages.extend(stats.outgoing)
+            if not deferred and mode in {"crypto", "all"}:
+                stats = _scan(repo, settings, "Kripto", ["crypto"], manual=manual)
                 scanned += stats.scanned
                 created += stats.created
                 errors.extend(stats.errors)
                 messages.extend(stats.outgoing)
-            if mode in {"crypto", "all"}:
-                stats = _scan(repo, settings, "Kripto", ["crypto"])
-                scanned += stats.scanned
-                created += stats.created
-                errors.extend(stats.errors)
-                messages.extend(stats.outgoing)
-            if mode in {"evaluate", "all"}:
-                evaluated = _evaluate(repo)
+            if not deferred and mode in {"evaluate", "all"}:
+                evaluated = _evaluate(repo, manual=manual)
                 errors.extend(evaluated.errors)
                 messages.extend(evaluated.outgoing)
                 logger.info("Tamamlanan ölçüm sayısı: %s", evaluated.created)
-            status = "partial" if errors else "success"
-            _finish(repo, run_log, status, scanned, created, errors)
-            session.commit()
+            if not deferred:
+                status = "partial" if errors else "success"
+                if claimed and slot:
+                    repo.set_slot_status(slot, "done")
+                _finish(repo, run_log, status, scanned, created, errors)
+                session.commit()
+                hc_event = "success" if status == "success" else "fail"
     except Exception as exc:
         caught = exc
         status = "failed"
+        hc_event = "fail"
         if session is not None:
             session.rollback()
+            if claimed and slot:
+                try:
+                    repo.set_slot_status(slot, "failed")
+                    session.commit()
+                except Exception:
+                    session.rollback()
         logger.exception("Çalışma başarısız")
         errors.append({"symbol": "-", "stage": "sistem", "message": str(exc)[:500]})
         _write_failed_run(mode, errors, scanned, created)
     else:
-        if messages and run_log is not None:
+        if messages and run_log is not None and hc_event is not None:
             try:
                 delivered, cleared = send_outgoing(
                     settings.telegram_token,
@@ -582,12 +647,13 @@ def run(mode: str, *, slot: str | None = None, manual: bool = False) -> str:
                 logger.exception("Telegram gönderilemedi")
                 errors.append({"symbol": "-", "stage": "telegram", "message": str(exc)[:500]})
                 status = "partial"
+                hc_event = "fail"
                 _note_late_error(run_log.id, status, scanned, created, errors)
     finally:
         if session is not None:
             session.close()
-    if not skip_ping:
-        ping_mode(mode, "success" if status == "success" else "fail", _hc_urls(settings))
+    if hc_event is not None:
+        ping_mode(mode, hc_event, _hc_urls(settings))
     if caught is not None:
         raise caught
     logger.info("%s çalışması bitti: %s", mode, status)

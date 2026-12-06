@@ -47,6 +47,7 @@ def db(engine):
                     data_quality_issues,
                     rule_weights,
                     run_logs,
+                    run_slots,
                     assets
                 RESTART IDENTITY CASCADE
                 """
@@ -374,6 +375,23 @@ def test_late_decision_updates_missed_list_and_report(db) -> None:
     assert report.bought == 1
     assert report.skipped == 1
     assert report.unanswered == 1
+
+
+def test_a_finished_slot_is_not_taken_again(db) -> None:
+    from src.db.repository import Repository
+    from src.db.session import get_session_factory
+
+    session = get_session_factory()()
+    repo = Repository(session)
+    slot = "crypto 2026-12-05 21:00"
+    assert repo.claim_slot(slot) is True
+    repo.set_slot_status(slot, "done")
+    session.commit()
+    assert repo.claim_slot(slot) is False
+    repo.set_slot_status(slot, "waiting")
+    session.commit()
+    assert repo.claim_slot(slot) is True
+    session.close()
 
 
 def _signal(conn, asset_id: int) -> int:

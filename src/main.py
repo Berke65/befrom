@@ -4,9 +4,13 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
+from datetime import datetime
 
+from src.config import TIMEZONE
 from src.jobs.runner import run
+from src.jobs.slots import resolve_invocation
 
 logger = logging.getLogger(__name__)
 
@@ -20,8 +24,14 @@ def main(argv: list[str] | None = None) -> int:
         help="bist: hisse ve gümüş, crypto: kripto, evaluate: sonuç ölçümü, all: üçü",
     )
     args = parser.parse_args(argv)
+    slot, manual = resolve_invocation(
+        os.getenv("SCAN_EVENT", ""),
+        os.getenv("SCAN_SCHEDULE", ""),
+        os.getenv("SCAN_SLOT", ""),
+        datetime.now(TIMEZONE),
+    )
     try:
-        status = run(args.mode)
+        status = run(args.mode, slot=slot, manual=manual)
     except Exception:
         logger.exception("Çalışma durdu")
         return 1

@@ -106,6 +106,19 @@ def test_half_of_the_warnings_stay_listed_one_by_one() -> None:
     assert "- B4: diğer" in text
 
 
+def test_manual_run_is_labeled() -> None:
+    text = build_scan_summary(
+        title="Kripto",
+        when=datetime(2026, 12, 6, 12, 0),
+        budget=Decimal("50000"),
+        signal_count=0,
+        skipped_short=0,
+        errors=[],
+        manual=True,
+    )
+    assert "(elle çalıştırma)" in text
+
+
 def test_summary_names_a_portfolio_inconsistency() -> None:
     text = build_scan_summary(
         title="BIST",

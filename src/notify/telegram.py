@@ -283,9 +283,10 @@ def build_scan_summary(
     unsaved: list[str] | None = None,
     inconsistencies: list[str] | None = None,
     scanned: int = 0,
+    manual: bool = False,
 ) -> str:
     stamp = when.strftime("%d.%m.%Y %H:%M")
-    header = f"📊 Günlük Tarama ({title}) | {stamp}"
+    header = _manual_header(f"📊 Günlük Tarama ({title}) | {stamp}", manual)
     notes = _warning_block(warnings or [], scanned=scanned, title=title) + _error_block(errors)
     if health:
         notes += "\n" + health
@@ -339,11 +340,24 @@ def _horizon_label(asset_type: str, days: int) -> str:
     return f"{days} işlem günü"
 
 
-def build_outcome_message(*, when: datetime, lines: list[OutcomeLine], errors: list[dict]) -> str:
+def _manual_header(header: str, manual: bool) -> str:
+    if not manual:
+        return header
+    return f"{header} (elle çalıştırma)"
+
+
+def build_outcome_message(
+    *,
+    when: datetime,
+    lines: list[OutcomeLine],
+    errors: list[dict],
+    manual: bool = False,
+) -> str:
     stamp = when.strftime("%d.%m.%Y %H:%M")
+    header = _manual_header(f"📈 Sonuç Özeti | {stamp}", manual)
     if not lines:
-        return f"📈 Sonuç Özeti | {stamp}\nBugün tamamlanan ölçüm yok." + _error_block(errors)
-    blocks = [f"📈 Sonuç Özeti | {stamp}", ""]
+        return f"{header}\nBugün tamamlanan ölçüm yok." + _error_block(errors)
+    blocks = [header, ""]
     for line in lines:
         name = display_name(line.symbol, line.asset_type)
         bench = "yok" if line.benchmark_return_pct is None else fmt_pct(line.benchmark_return_pct)

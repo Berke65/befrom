@@ -1,5 +1,6 @@
 import { neon, type NeonQueryFunction } from "@neondatabase/serverless";
 import { handleUpdate, type Database } from "./handle";
+import { AUTH_WARNING_TEXT, runDueSlots } from "./dispatch";
 import { EXPECTED_REVISION, UPDATING_TEXT } from "./revision";
 
 export interface Env {
@@ -7,6 +8,7 @@ export interface Env {
   TELEGRAM_TOKEN: string;
   TELEGRAM_CHAT_ID: string;
   TELEGRAM_WEBHOOK_SECRET: string;
+  GITHUB_DISPATCH_TOKEN?: string;
 }
 
 const FAILURE_TEXT = "Bir hata oluştu";
@@ -31,6 +33,10 @@ export function publicError(error: unknown): { message: string; stack?: string }
 }
 
 export default {
+  async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(dispatchScheduled(env, new Date()));
+  },
+
   async fetch(request: Request, env: Env): Promise<Response> {
     if (request.method !== "POST") return new Response("ok");
     let update: Record<string, unknown> = {};
@@ -105,6 +111,21 @@ async function callTelegram(
     description = "";
   }
   throw new Error(`Telegram ${method} ${response.status} ${description}`.trim());
+}
+
+async function dispatchScheduled(env: Env, now: Date): Promise<void> {
+  const token = (env.GITHUB_DISPATCH_TOKEN ?? "").trim();
+  if (!token) {
+    console.error(JSON.stringify({ message: "GITHUB_DISPATCH_TOKEN yok" }));
+    return;
+  }
+  const db = neonDatabase(neon(workerDatabaseUrl(env.DATABASE_URL)));
+  await runDueSlots(db, fetch, token, now, async () => {
+    const chat = (env.TELEGRAM_CHAT_ID ?? "").trim();
+    const telegram = (env.TELEGRAM_TOKEN ?? "").trim();
+    if (!chat || !telegram) return;
+    await callTelegram(telegram, "sendMessage", { chat_id: chat, text: AUTH_WARNING_TEXT });
+  });
 }
 
 async function tellUpdating(

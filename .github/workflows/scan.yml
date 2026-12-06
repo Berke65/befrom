@@ -13,6 +13,10 @@ on:
           - evaluate
           - all
         default: all
+      slot:
+        description: Planlanan slot (boşsa elle çalıştırma)
+        required: false
+        type: string
   schedule:
     # BIST + gümüş: hafta içi 18:30 TR
     - cron: "30 15 * * 1-5"
@@ -84,6 +88,9 @@ jobs:
           HC_PING_CRYPTO: ${{ secrets.HC_PING_CRYPTO }}
           HC_PING_EVALUATE: ${{ secrets.HC_PING_EVALUATE }}
           TZ: Europe/Istanbul
+          SCAN_EVENT: ${{ github.event_name }}
+          SCAN_SCHEDULE: ${{ github.event.schedule }}
+          SCAN_SLOT: ${{ inputs.slot }}
         run: python -m src.main --mode "${{ steps.mode.outputs.mode }}"
 
   alert:

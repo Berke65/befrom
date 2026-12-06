@@ -417,12 +417,6 @@ class Repository:
         )
         return self.session.scalar(stmt)
 
-    def alembic_revision(self) -> str | None:
-        rows = self.session.execute(text("SELECT version_num FROM alembic_version")).scalars().all()
-        if len(rows) != 1:
-            return None
-        return str(rows[0])
-
     def start_run(self, run_type: str) -> RunLog:
         run = RunLog(
             run_type=run_type,
@@ -451,3 +445,38 @@ class Repository:
         run.assets_scanned = assets_scanned
         run.signals_created = signals_created
         run.errors = errors
+
+    def alembic_revision(self) -> str | None:
+        rows = self.session.execute(text("SELECT version_num FROM alembic_version")).scalars().all()
+        if len(rows) != 1:
+            return None
+        return str(rows[0])
+
+    def claim_slot(self, slot: str) -> bool:
+        """Slot bu çalışmanınsa True. Bitmiş veya süren bir çalışmaysa False."""
+        row = self.session.execute(
+            text(
+                """
+                INSERT INTO run_slots (slot_key, status, dispatched_at, updated_at)
+                VALUES (:slot, 'running', now(), now())
+                ON CONFLICT (slot_key) DO UPDATE
+                SET status = 'running', updated_at = now()
+                WHERE run_slots.status IN ('dispatched', 'waiting', 'failed')
+                RETURNING slot_key
+                """
+            ),
+            {"slot": slot},
+        ).first()
+        return row is not None
+
+    def set_slot_status(self, slot: str, status: str) -> None:
+        self.session.execute(
+            text(
+                """
+                UPDATE run_slots
+                SET status = :status, updated_at = now()
+                WHERE slot_key = :slot
+                """
+            ),
+            {"slot": slot, "status": status},
+        )
