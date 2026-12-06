@@ -3,6 +3,7 @@
 from datetime import datetime
 
 from src.jobs.slots import is_final_attempt, resolve_invocation, slot_from_schedule
+from src.notify.ci_alert import alert_text
 
 
 def test_late_crypto_run_keeps_the_previous_evening_slot() -> None:
@@ -32,3 +33,15 @@ def test_bist_last_attempt_is_21_00_on_the_slot_day() -> None:
     assert is_final_attempt(slot, before) is False
     assert is_final_attempt(slot, at_deadline) is True
     assert is_final_attempt(slot, next_morning) is True
+
+
+def test_failure_alert_names_the_job_slot_and_run() -> None:
+    text = alert_text(
+        job="tarama",
+        mode="crypto",
+        slot="crypto 2026-12-05 21:00",
+        run_url="https://github.com/Berke65/befrom/actions/runs/1",
+    )
+    assert "İş: crypto" in text
+    assert "Slot: crypto 2026-12-05 21:00" in text
+    assert text.endswith("https://github.com/Berke65/befrom/actions/runs/1")

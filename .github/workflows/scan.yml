@@ -94,8 +94,8 @@ jobs:
         run: python -m src.main --mode "${{ steps.mode.outputs.mode }}"
 
   alert:
-    needs: test
-    if: failure()
+    needs: [test, scan]
+    if: always() && (needs.test.result == 'failure' || needs.scan.result == 'failure')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -129,4 +129,9 @@ jobs:
           HC_PING_BIST: ${{ secrets.HC_PING_BIST }}
           HC_PING_CRYPTO: ${{ secrets.HC_PING_CRYPTO }}
           HC_PING_EVALUATE: ${{ secrets.HC_PING_EVALUATE }}
+          SCAN_EVENT: ${{ github.event_name }}
+          SCAN_SCHEDULE: ${{ github.event.schedule }}
+          SCAN_SLOT: ${{ inputs.slot }}
+          FAILED_JOB: ${{ needs.test.result == 'failure' && 'test' || 'tarama' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: python -m src.notify.ci_alert --mode "${{ steps.mode.outputs.mode }}"
