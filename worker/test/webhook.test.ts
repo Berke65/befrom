@@ -1,6 +1,7 @@
 import { neon, neonConfig } from "@neondatabase/serverless";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import worker, { publicError, workerDatabaseUrl, type Env } from "../src/index";
+import worker, { publicError, revisionIsCurrent, workerDatabaseUrl, type Env } from "../src/index";
+import { EXPECTED_REVISION, UPDATING_TEXT } from "../src/revision";
 
 const env: Env = {
   DATABASE_URL: "postgresql+psycopg://user:secret@ep.example.neon.tech/db",
@@ -10,6 +11,7 @@ const env: Env = {
 };
 
 afterEach(() => {
+  neonConfig.fetchFunction = undefined;
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -58,6 +60,38 @@ describe("webhook cevabı", () => {
     expect(logs.join("\n")).not.toContain("secret");
     expect(logs.join("\n")).toContain("postgresql://***");
     expect(calls.some((call) => call.body.includes("Bir hata oluştu"))).toBe(true);
+  });
+
+  it("answers a callback and stays on 200 while the schema revision differs", async () => {
+    neonConfig.fetchFunction = async () => new Response(
+      JSON.stringify({
+        fields: [{ name: "version_num", dataTypeID: 25 }],
+        rows: [["0004_portfolio"]],
+      }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+    const calls: { url: string; body: string }[] = [];
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      calls.push({ url: String(url), body: String(init?.body ?? "") });
+      return new Response("{}", { status: 200 });
+    });
+    const update = {
+      update_id: 4,
+      callback_query: {
+        id: "cb-1",
+        data: "m:buy",
+        message: { chat: { id: 1 } },
+      },
+    };
+    const response = await worker.fetch(post(update), env);
+    expect(response.status).toBe(200);
+    expect(revisionIsCurrent([{ version_num: EXPECTED_REVISION }], EXPECTED_REVISION)).toBe(true);
+    expect(revisionIsCurrent([{ version_num: "0004_portfolio" }], EXPECTED_REVISION)).toBe(false);
+    const urls = calls.map((call) => call.url).join("\n");
+    const bodies = calls.map((call) => call.body).join("\n");
+    expect(urls).toContain("answerCallbackQuery");
+    expect(urls).toContain("sendMessage");
+    expect(bodies).toContain(UPDATING_TEXT);
   });
 
   it("rejects a request whose webhook secret does not match", async () => {

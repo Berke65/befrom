@@ -74,11 +74,6 @@ jobs:
             esac
           fi
 
-      - name: Migration
-        env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-        run: alembic upgrade head
-
       - name: Çalıştır
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}

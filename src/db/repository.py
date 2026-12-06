@@ -417,6 +417,12 @@ class Repository:
         )
         return self.session.scalar(stmt)
 
+    def alembic_revision(self) -> str | None:
+        rows = self.session.execute(text("SELECT version_num FROM alembic_version")).scalars().all()
+        if len(rows) != 1:
+            return None
+        return str(rows[0])
+
     def start_run(self, run_type: str) -> RunLog:
         run = RunLog(
             run_type=run_type,

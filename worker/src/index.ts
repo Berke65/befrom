@@ -1,5 +1,6 @@
 import { neon, type NeonQueryFunction } from "@neondatabase/serverless";
 import { handleUpdate, type Database } from "./handle";
+import { EXPECTED_REVISION, UPDATING_TEXT } from "./revision";
 
 export interface Env {
   DATABASE_URL: string;
@@ -40,8 +41,14 @@ export default {
       }
       update = (await request.json()) as Record<string, unknown>;
       const token = (env.TELEGRAM_TOKEN ?? "").trim();
+      const db = neonDatabase(neon(workerDatabaseUrl(env.DATABASE_URL)));
+      const revisions = await db.query("SELECT version_num FROM alembic_version");
+      if (!revisionIsCurrent(revisions, EXPECTED_REVISION)) {
+        await tellUpdating(token, env, update);
+        return new Response("ok");
+      }
       await handleUpdate(update, {
-        db: neonDatabase(neon(workerDatabaseUrl(env.DATABASE_URL))),
+        db,
         chatId: (env.TELEGRAM_CHAT_ID ?? "").trim(),
         now: new Date(),
         telegram: (method, body) => callTelegram(token, method, body),
@@ -59,6 +66,13 @@ export default {
     return new Response("ok");
   },
 };
+
+export function revisionIsCurrent(rows: unknown, expected: string): boolean {
+  if (!Array.isArray(rows) || rows.length !== 1) return false;
+  const row = rows[0];
+  if (!row || typeof row !== "object" || !("version_num" in row)) return false;
+  return (row as { version_num?: unknown }).version_num === expected;
+}
 
 export function neonDatabase(sql: NeonQueryFunction<false, false>): Database {
   return {
@@ -91,6 +105,31 @@ async function callTelegram(
     description = "";
   }
   throw new Error(`Telegram ${method} ${response.status} ${description}`.trim());
+}
+
+async function tellUpdating(
+  token: string,
+  env: Env,
+  update: Record<string, unknown>,
+): Promise<void> {
+  try {
+    const callback = update.callback_query as Record<string, unknown> | undefined;
+    if (token && callback && callback.id !== undefined) {
+      await callTelegram(token, "answerCallbackQuery", {
+        callback_query_id: callback.id,
+        text: UPDATING_TEXT,
+      });
+    }
+    const expected = (env.TELEGRAM_CHAT_ID ?? "").trim();
+    const chat = chatIdOf(update);
+    if (!token || chat === null || String(chat) !== expected) return;
+    await callTelegram(token, "sendMessage", {
+      chat_id: chat,
+      text: UPDATING_TEXT,
+    });
+  } catch (error) {
+    console.error(JSON.stringify(publicError(error)));
+  }
 }
 
 async function notifyFailure(env: Env, update: Record<string, unknown>): Promise<void> {

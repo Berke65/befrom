@@ -17,6 +17,7 @@ from src.data.seed import seed_assets, seed_rule_weights
 from src.data.types import PriceTarget
 from src.db.models import Asset, RunLog
 from src.db.repository import Repository, asset_type_value, utcnow
+from src.db.schema_guard import SCHEMA_SKIP_TEXT, code_revision, schema_matches
 from src.db.session import get_session_factory
 from src.evaluation.outcomes import horizons_for, measure, select_window, uses_calendar_days
 from src.evaluation.reminders import follow_pending_decisions
@@ -32,6 +33,7 @@ from src.notify.telegram import (
     decision_keyboard,
     display_name,
     health_line,
+    send_messages,
     send_outgoing,
 )
 from src.portfolio.budget import Allocation, BudgetCandidate, allocate, applied_stop
@@ -501,11 +503,10 @@ def _note_late_error(run_id: int, status: str, scanned: int, created: int, error
         session.close()
 
 
-def run(mode: str) -> str:
+def run(mode: str, *, slot: str | None = None, manual: bool = False) -> str:
     setup_logging()
     settings = get_settings()
-    logger.info("%s çalışması başlıyor", mode)
-    ping_mode(mode, "start", _hc_urls(settings))
+    logger.info("%s çalışması başlıyor slot=%s elle=%s", mode, slot or "-", manual)
     session = None
     run_log = None
     scanned = 0
@@ -514,32 +515,47 @@ def run(mode: str) -> str:
     messages: list[Outgoing] = []
     caught: Exception | None = None
     status = "failed"
+    skip_ping = False
     try:
         session = get_session_factory()()
         repo = Repository(session)
-        run_log = repo.start_run(mode)
-        seed_assets(repo)
-        seed_rule_weights(repo)
-        if mode in {"bist", "all"}:
-            stats = _scan(repo, settings, "BIST", ["stock", "commodity"])
-            scanned += stats.scanned
-            created += stats.created
-            errors.extend(stats.errors)
-            messages.extend(stats.outgoing)
-        if mode in {"crypto", "all"}:
-            stats = _scan(repo, settings, "Kripto", ["crypto"])
-            scanned += stats.scanned
-            created += stats.created
-            errors.extend(stats.errors)
-            messages.extend(stats.outgoing)
-        if mode in {"evaluate", "all"}:
-            evaluated = _evaluate(repo)
-            errors.extend(evaluated.errors)
-            messages.extend(evaluated.outgoing)
-            logger.info("Tamamlanan ölçüm sayısı: %s", evaluated.created)
-        status = "partial" if errors else "success"
-        _finish(repo, run_log, status, scanned, created, errors)
-        session.commit()
+        if not schema_matches(repo.alembic_revision(), code_revision()):
+            logger.info(SCHEMA_SKIP_TEXT)
+            try:
+                send_messages(
+                    settings.telegram_token,
+                    settings.telegram_chat_id,
+                    [SCHEMA_SKIP_TEXT],
+                )
+            except Exception:
+                logger.exception("Şema uyarısı gönderilemedi")
+            status = "success"
+            skip_ping = True
+        else:
+            ping_mode(mode, "start", _hc_urls(settings))
+            run_log = repo.start_run(mode)
+            seed_assets(repo)
+            seed_rule_weights(repo)
+            if mode in {"bist", "all"}:
+                stats = _scan(repo, settings, "BIST", ["stock", "commodity"])
+                scanned += stats.scanned
+                created += stats.created
+                errors.extend(stats.errors)
+                messages.extend(stats.outgoing)
+            if mode in {"crypto", "all"}:
+                stats = _scan(repo, settings, "Kripto", ["crypto"])
+                scanned += stats.scanned
+                created += stats.created
+                errors.extend(stats.errors)
+                messages.extend(stats.outgoing)
+            if mode in {"evaluate", "all"}:
+                evaluated = _evaluate(repo)
+                errors.extend(evaluated.errors)
+                messages.extend(evaluated.outgoing)
+                logger.info("Tamamlanan ölçüm sayısı: %s", evaluated.created)
+            status = "partial" if errors else "success"
+            _finish(repo, run_log, status, scanned, created, errors)
+            session.commit()
     except Exception as exc:
         caught = exc
         status = "failed"
@@ -570,7 +586,8 @@ def run(mode: str) -> str:
     finally:
         if session is not None:
             session.close()
-    ping_mode(mode, "success" if status == "success" else "fail", _hc_urls(settings))
+    if not skip_ping:
+        ping_mode(mode, "success" if status == "success" else "fail", _hc_urls(settings))
     if caught is not None:
         raise caught
     logger.info("%s çalışması bitti: %s", mode, status)

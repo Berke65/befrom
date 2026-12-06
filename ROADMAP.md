@@ -48,6 +48,9 @@
 - [ ] Telegram Mini App (Cloudflare'de ücretsiz), Streamlit yerine
 
 ## Teknik notlar
+- Worker tetik anahtarı GitHub'da `WORKER_GITHUB_TOKEN`. Deploy bu değeri
+  Worker'a `GITHUB_DISPATCH_TOKEN` olarak yükler, değer loga yazılmaz.
+  Yenilemek: GitHub secret'ını güncelle, deploy_worker işini elle tekrar çalıştır.
 - pandas-ta beta, sorun çıkarsa göstergeleri kendi koduna taşı
 - GitHub runner'ları ABD'de: konum kısıtlı API'leri yerelde değil
   Actions'ta test et

@@ -8,6 +8,10 @@ on:
       - "worker/**"
       - ".github/workflows/deploy_worker.yml"
 
+concurrency:
+  group: befrom-worker-deploy
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
@@ -25,7 +29,7 @@ jobs:
       - name: Bağımlılıklar
         run: pip install -r requirements.txt
 
-      - name: Şema
+      - name: Şema (başarısızsa yayın yok)
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: |
@@ -87,11 +91,13 @@ jobs:
             TELEGRAM_TOKEN
             TELEGRAM_CHAT_ID
             TELEGRAM_WEBHOOK_SECRET
+            GITHUB_DISPATCH_TOKEN
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
+          GITHUB_DISPATCH_TOKEN: ${{ secrets.WORKER_GITHUB_TOKEN }}
 
       - name: Yüklenen sırlar
         uses: cloudflare/wrangler-action@v4
