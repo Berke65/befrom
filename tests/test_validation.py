@@ -97,6 +97,7 @@ def test_crypto_close_at_0245_tr_expects_the_utc_candle_from_two_calendar_days_a
     assert stale[0].issue_type == "stale_date"
     assert stale[0].details["last"] == "2026-12-03"
     assert stale[0].details["expected"] == "2026-12-04"
+    assert describe(stale[0]) == "son veri 2026-12-03, beklenen 2026-12-04, atlandı"
 
 
 def test_stock_bar_from_the_previous_session_is_stale_after_close() -> None:

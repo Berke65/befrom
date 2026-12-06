@@ -206,6 +206,124 @@ def test_only_coingecko_skips_the_cross_check_and_has_no_volume(monkeypatch, cap
     assert "çapraz kontrol atlandı" in caplog.text
 
 
+def _freeze_candle_clock(monkeypatch, stamp: str) -> None:
+    fixed = datetime.fromisoformat(stamp)
+
+    class _Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return fixed.astimezone(tz) if tz else fixed.replace(tzinfo=None)
+
+    monkeypatch.setattr("src.data.candles.datetime", _Clock)
+
+
+def _binance_on(*bars: tuple[int, int, int, str]) -> _Response:
+    rows = [[_ms(year, month, day), close, close, close, close, "5"] for year, month, day, close in bars]
+    return _Response(200, rows, "https://data-api.binance.vision/api/v3/klines")
+
+
+def _chart(*points: tuple[int, int, int, float]) -> _Response:
+    prices = [[_ms(year, month, day), price] for year, month, day, price in points]
+    return _Response(200, {"prices": prices}, "https://api.coingecko.com/market_chart")
+
+
+def _sparse_ohlc() -> _Response:
+    return _Response(
+        200,
+        [
+            [_ms(2026, 12, 1), 1, 1, 1, 1],
+            [_ms(2026, 12, 5), 1, 1, 1, 1],
+            [_ms(2026, 12, 9), 1, 1, 1, 1],
+        ],
+        "https://api.coingecko.com/ohlc",
+    )
+
+
+def test_coingecko_midnight_snapshot_lines_up_with_the_binance_close(monkeypatch, caplog) -> None:
+    _freeze_candle_clock(monkeypatch, "2026-12-06T02:45:00+03:00")
+    _install(
+        monkeypatch,
+        {
+            "data-api.binance.vision": _binance_on(
+                (2026, 12, 3, "26410"),
+                (2026, 12, 4, "22096"),
+                (2026, 12, 5, "21858"),
+            ),
+            "graph-api.btcturk.com": _rejected(400, "PAIR_NOT_FOUND_ERROR", "https://graph-api.btcturk.com"),
+            "/ohlc": _sparse_ohlc(),
+            "market_chart": _Response(
+                200,
+                {
+                    "prices": [
+                        [_ms(2026, 12, 3), 28420.52],
+                        [_ms(2026, 12, 4), 26487.52],
+                        [_ms(2026, 12, 5), 21888.81],
+                        [_ms(2026, 12, 5) + 3 * 60 * 60 * 1000, 23000.0],
+                    ]
+                },
+                "https://api.coingecko.com/market_chart",
+            ),
+        },
+    )
+    with caplog.at_level("INFO"):
+        candles, issue = fetch_crypto_ohlcv("BNB/TRY")
+    assert issue is None
+    assert candles[-1].date.isoformat() == "2026-12-04"
+    assert "22096" in caplog.text
+    assert "21888.81" in caplog.text
+    assert "2026-12-05T00:00:00+00:00" in caplog.text
+
+
+def test_coingecko_gap_above_three_percent_is_still_flagged(monkeypatch) -> None:
+    _freeze_candle_clock(monkeypatch, "2026-12-06T02:45:00+03:00")
+    _install(
+        monkeypatch,
+        {
+            "data-api.binance.vision": _binance_on((2026, 12, 3, "100"), (2026, 12, 4, "100")),
+            "graph-api.btcturk.com": _rejected(400, "PAIR_NOT_FOUND_ERROR", "https://graph-api.btcturk.com"),
+            "/ohlc": _sparse_ohlc(),
+            "market_chart": _chart((2026, 12, 4, "100"), (2026, 12, 5, "110")),
+        },
+    )
+    _candles, issue = fetch_crypto_ohlcv("BNB/TRY")
+    assert issue is not None
+    assert issue.details["right_source"] == "coingecko"
+    from src.validation.quality import describe
+
+    assert describe(issue).endswith("atlandı")
+
+
+def test_dot_binance_and_btcturk_same_utc_day_still_flags_eleven_percent(monkeypatch, caplog) -> None:
+    _freeze_candle_clock(monkeypatch, "2026-12-06T02:45:00+03:00")
+    _install(
+        monkeypatch,
+        {
+            "data-api.binance.vision": _binance_on((2026, 12, 3, "32.5"), (2026, 12, 4, "26")),
+            "graph-api.btcturk.com": _btcturk_on((2026, 12, 3, "32.79"), (2026, 12, 4, "29.4")),
+        },
+    )
+    with caplog.at_level("INFO"):
+        _candles, issue = fetch_crypto_ohlcv("DOT/TRY")
+    assert issue is not None
+    assert issue.details["left_source"] == "binance"
+    assert issue.details["right_source"] == "btcturk"
+    assert "11,56" in __import__("src.validation.quality", fromlist=["describe"]).describe(issue)
+    assert "26" in caplog.text
+    assert "29.4" in caplog.text
+
+
+def _btcturk_on(*bars: tuple[int, int, int, str]) -> _Response:
+    payload = {"s": "ok", "t": [], "o": [], "h": [], "l": [], "c": [], "v": []}
+    for year, month, day, close in bars:
+        payload["t"].append(_ms(year, month, day) // 1000)
+        payload["o"].append(close)
+        payload["h"].append(close)
+        payload["l"].append(close)
+        payload["c"].append(close)
+        payload["v"].append("3")
+    return _Response(200, payload, "https://graph-api.btcturk.com/v1/klines/history")
+
+
 def test_probe_logs_status_without_retry(monkeypatch) -> None:
     calls = _install(
         monkeypatch,

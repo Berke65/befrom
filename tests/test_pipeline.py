@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from src.config import DEFAULT_RULE_WEIGHTS, TIMEZONE, Settings
@@ -10,6 +10,7 @@ from src.data.types import Candle
 from src.db.models import AssetType
 from src.jobs.runner import _evaluate, _scan
 from src.validation.calendar import session_date
+from src.validation.quality import divergence_issue
 from tests.memory_repository import MemoryRepository
 
 
@@ -154,3 +155,51 @@ def test_evaluate_measures_a_due_horizon_and_writes_the_summary(monkeypatch) -> 
     assert repo.outcomes[0].is_success is True
     assert "AHGAZ" in stats.message
     assert "5 işlem günü" in stats.message
+
+
+def _freeze_scan(monkeypatch, stamp: str) -> None:
+    fixed = datetime.fromisoformat(stamp)
+
+    class _Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return fixed.astimezone(tz) if tz else fixed.replace(tzinfo=None)
+
+    monkeypatch.setattr("src.jobs.runner.datetime", _Clock)
+
+
+def test_stale_crypto_is_not_scored(monkeypatch) -> None:
+    _freeze_scan(monkeypatch, "2026-12-06T02:45:00+03:00")
+    repo = MemoryRepository()
+    repo.weights["crypto"] = dict(DEFAULT_RULE_WEIGHTS)
+    asset = repo.add_asset(symbol="BNB/TRY", name="BNB", asset_type=AssetType.crypto)
+    _feed(monkeypatch, {asset.symbol: _rising(date(2026, 12, 3))})
+
+    stats = _scan(repo, _settings(), "Kripto", ["crypto"])
+
+    assert repo.signals == []
+    assert "son veri 2026-12-03, beklenen 2026-12-04, atlandı" in stats.message
+
+
+def test_divergent_crypto_is_not_scored(monkeypatch) -> None:
+    _freeze_scan(monkeypatch, "2026-12-06T02:45:00+03:00")
+    repo = MemoryRepository()
+    repo.weights["crypto"] = dict(DEFAULT_RULE_WEIGHTS)
+    asset = repo.add_asset(symbol="DOT/TRY", name="DOT", asset_type=AssetType.crypto)
+    issue = divergence_issue(
+        issue_date=date(2026, 12, 4),
+        left_source="binance",
+        right_source="btcturk",
+        left_close=Decimal("26"),
+        right_close=Decimal("29.4"),
+        gap=Decimal("0.115646"),
+    )
+
+    def collect(_targets):
+        return {asset.symbol: _rising(date(2026, 12, 4))}, [], {asset.symbol: [issue]}
+
+    monkeypatch.setattr("src.jobs.runner.collect_prices", collect)
+    stats = _scan(repo, _settings(), "Kripto", ["crypto"])
+
+    assert repo.signals == []
+    assert "binance ve btcturk kapanışı %11,56 ayrıştı, atlandı" in stats.message

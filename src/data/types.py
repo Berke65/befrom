@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 
@@ -16,6 +16,7 @@ class Candle:
     close: Decimal
     volume: Decimal
     source: str = ""
+    instant: datetime | None = None
 
 
 @dataclass(frozen=True)

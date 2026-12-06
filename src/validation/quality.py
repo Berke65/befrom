@@ -184,7 +184,7 @@ def describe(issue: QualityIssue) -> str:
     if issue.issue_type == "stale_date":
         last = issue.details.get("last") or "yok"
         expected = issue.details.get("expected") or "yok"
-        return f"son veri {last}, beklenen {expected}"
+        return f"son veri {last}, beklenen {expected}, atlandı"
     if issue.issue_type == "suspicious_move":
         until = issue.excluded_until.strftime("%d.%m.%Y") if issue.excluded_until else ""
         return (
@@ -194,5 +194,5 @@ def describe(issue: QualityIssue) -> str:
     if issue.issue_type == "price_divergence":
         left = issue.details.get("left_source") or "Binance"
         right = issue.details.get("right_source") or "BtcTurk"
-        return f"{left} ve {right} kapanışı %{_pct_text(issue.details['gap_pct'])} ayrıştı"
+        return f"{left} ve {right} kapanışı %{_pct_text(issue.details['gap_pct'])} ayrıştı, atlandı"
     return issue.issue_type

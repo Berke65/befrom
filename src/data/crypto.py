@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import logging
 import time
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 import requests
@@ -104,16 +104,17 @@ def drop_unclosed_daily(candles: list[Candle], now: datetime | None = None) -> l
 def _parse_rows(rows: list[list[float]], *, source: str) -> list[Candle]:
     by_date: dict[date, Candle] = {}
     for row in rows:
-        opened = datetime.fromtimestamp(row[0] / 1000, tz=UTC).astimezone(TIMEZONE)
+        opened = datetime.fromtimestamp(row[0] / 1000, tz=UTC)
         volume = _decimal(row[5]) if len(row) > 5 and row[5] is not None else Decimal("0")
         candle = Candle(
-            date=opened.date(),
+            date=opened.astimezone(TIMEZONE).date(),
             open=_decimal(row[1]),
             high=_decimal(row[2]),
             low=_decimal(row[3]),
             close=_decimal(row[4]),
             volume=volume,
             source=source,
+            instant=opened,
         )
         by_date[candle.date] = candle
     ordered = [by_date[key] for key in sorted(by_date)]
@@ -211,24 +212,40 @@ def _daily_series(candles: list[Candle]) -> bool:
     return gaps[len(gaps) // 2] <= 1
 
 
+def _chart_bar(stamp_ms: float) -> tuple[date, datetime] | None:
+    """CoinGecko günlük noktası 00:00 UTC anlık fiyatıdır.
+
+    Bu an, Binance'te bir önceki gün açılan mumun kapanışıdır. Gün içi
+    "şimdi" noktası günlük kapanış değildir.
+    """
+    instant = datetime.fromtimestamp(float(stamp_ms) / 1000, tz=UTC)
+    if instant.hour or instant.minute or instant.second or instant.microsecond:
+        return None
+    return instant.date() - timedelta(days=1), instant
+
+
 def _parse_chart(payload: dict, *, source: str) -> list[Candle]:
     points = payload.get("prices") or []
-    by_date: dict[date, list[Decimal]] = {}
+    by_date: dict[date, tuple[datetime, Decimal]] = {}
     for stamp, price in points:
-        day = datetime.fromtimestamp(float(stamp) / 1000, tz=UTC).astimezone(TIMEZONE).date()
-        by_date.setdefault(day, []).append(_decimal(price))
+        bar = _chart_bar(float(stamp))
+        if bar is None:
+            continue
+        day, instant = bar
+        by_date[day] = (instant, _decimal(price))
     candles = []
     for day in sorted(by_date):
-        prices = by_date[day]
+        instant, price = by_date[day]
         candles.append(
             Candle(
                 date=day,
-                open=prices[0],
-                high=max(prices),
-                low=min(prices),
-                close=prices[-1],
+                open=price,
+                high=price,
+                low=price,
+                close=price,
                 volume=Decimal("0"),
                 source=source,
+                instant=instant,
             )
         )
     closed = closed_candles(candles, asset_type="crypto")
@@ -284,6 +301,18 @@ def _compare_closes(
     limit = CROSSCHECK_MAX_DIFF
     if "coingecko" in (left_source, right_source):
         limit = CROSSCHECK_COINGECKO_MAX_DIFF
+    logger.info(
+        "Çapraz kıyas %s an=%s tarih=%s fiyat=%s | %s an=%s tarih=%s fiyat=%s | fark=%s",
+        left_source,
+        last.instant.isoformat() if last.instant else last.date.isoformat(),
+        last.date.isoformat(),
+        format(last.close, "f"),
+        right_source,
+        match.instant.isoformat() if match.instant else match.date.isoformat(),
+        match.date.isoformat(),
+        format(match.close, "f"),
+        format(gap * Decimal("100"), "f"),
+    )
     if gap <= limit:
         return None
     return divergence_issue(
