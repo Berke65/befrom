@@ -81,6 +81,24 @@ def test_silver_eight_percent_equality_is_allowed() -> None:
     assert "8,0047" in describe(flagged[0])
 
 
+def test_crypto_close_at_0245_tr_expects_the_utc_candle_from_two_calendar_days_ago() -> None:
+    now = datetime.fromisoformat("2026-12-06T02:45:00+03:00")
+    fresh = inspect_candles(
+        [_candle(date(2026, 12, 4), "100")],
+        asset_type="crypto",
+        now=now,
+    )
+    assert fresh == []
+    stale = inspect_candles(
+        [_candle(date(2026, 12, 3), "100")],
+        asset_type="crypto",
+        now=now,
+    )
+    assert stale[0].issue_type == "stale_date"
+    assert stale[0].details["last"] == "2026-12-03"
+    assert stale[0].details["expected"] == "2026-12-04"
+
+
 def test_stock_bar_from_the_previous_session_is_stale_after_close() -> None:
     now = datetime.fromisoformat("2026-12-02T19:00:00+03:00")
     issues = inspect_candles(

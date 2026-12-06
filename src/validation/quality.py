@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 from src.config import (
@@ -55,6 +55,16 @@ def _local_today(now: datetime) -> date:
     return now.astimezone(TIMEZONE).date()
 
 
+def expected_crypto_close(now: datetime) -> date:
+    """Son kapanmış Binance mumu. Mum 00:00 UTC'de kapanır, kayıt tarihi açılış günüdür.
+
+    6 Aralık 02:45 TR (5 Aralık 23:45 UTC) için beklenen gün 4 Aralık'tır:
+    5 Aralık mumu henüz kapanmamıştır.
+    """
+    moment = now if now.tzinfo is not None else now.replace(tzinfo=TIMEZONE)
+    return moment.astimezone(UTC).date() - timedelta(days=1)
+
+
 def inspect_candles(
     candles: list[Candle],
     *,
@@ -89,8 +99,9 @@ def inspect_candles(
 
     last = candles[-1].date
     if asset_type == "crypto":
-        oldest = today - timedelta(days=1)
-        newest = today
+        expected = expected_crypto_close(now)
+        oldest = expected
+        newest = expected
     else:
         oldest = session_date(now)
         newest = oldest

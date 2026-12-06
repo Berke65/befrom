@@ -20,6 +20,12 @@ def test_crypto_day_drops_until_the_next_utc_midnight() -> None:
     assert closed_candles(candles, asset_type="crypto", now=closed)[-1].date == date(2026, 12, 3)
 
 
+def test_crypto_bar_open_on_december_5_is_still_open_at_0245_tr() -> None:
+    candles = [_bar(date(2026, 12, 4)), _bar(date(2026, 12, 5))]
+    moment = datetime.fromisoformat("2026-12-06T02:45:00+03:00")
+    assert closed_candles(candles, asset_type="crypto", now=moment)[-1].date == date(2026, 12, 4)
+
+
 def test_bist_today_waits_for_the_session_close() -> None:
     candles = [_bar(date(2026, 12, 4)), _bar(date(2026, 12, 7))]
     before = datetime.fromisoformat("2026-12-07T18:09:00+03:00")
