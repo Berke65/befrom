@@ -1,0 +1,63 @@
+name: AHGAZ oku
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Bağımlılıklar
+        run: pip install -r requirements.txt
+
+      - name: Oku
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          python << 'PY'
+          import os
+          import sys
+
+          from sqlalchemy import create_engine, text
+
+          from src.config import normalize_database_url
+
+          url = os.environ.get("DATABASE_URL", "").strip()
+          if not url:
+              print("DATABASE_URL yok")
+              sys.exit(1)
+          sql = text(
+              """
+              SELECT s.signal_date, s.price, p.date AS candle_date, p.close
+              FROM signals s
+              JOIN assets a ON a.id = s.asset_id
+              LEFT JOIN price_history p
+                ON p.asset_id = s.asset_id AND p.date = s.signal_date
+              WHERE a.symbol = 'AHGAZ.IS' AND s.signal_date = '2026-12-03'
+              """
+          )
+          try:
+              engine = create_engine(normalize_database_url(url))
+              with engine.connect() as conn:
+                  rows = conn.execute(sql).mappings().all()
+          except Exception:
+              print("sorgu basarisiz")
+              sys.exit(1)
+          if not rows:
+              print("satir yok")
+          for row in rows:
+              print(
+                  f"signal_date={row['signal_date']} price={row['price']} "
+                  f"candle_date={row['candle_date']} close={row['close']}"
+              )
+          PY
