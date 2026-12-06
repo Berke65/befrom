@@ -1,59 +1,101 @@
-## Faz 1 doğrulama
-- [x] bist workflow'u yeşil, Telegram mesajı ve sinyal kaydı doğru
-- [x] Çift kayıt koruması (aynı gün ikinci çalışmada sinyal tekrarlanmadı)
-- [ ] crypto: GitHub runner'ları ABD'de, Binance 451 veriyor, BtcTurk
-      INVALID_REQUEST_ERROR. Çözüm: Binance data-api → BtcTurk doğrudan API
-      → CoinGecko sırası + diagnose_sources.yml
-- [ ] evaluate workflow'u yeşil
-- [ ] Neon tablolarını kontrol
+# Befrom Yol Haritası
 
-## Faz 2A: Etkileşim (onaylandı)
-- [x] Cloudflare Worker: Telegram webhook, butonlara anında cevap,
-      direkt Neon'a yazar. Ağır işler GitHub'da kalır.
-- [x] Her sinyal butonlu soru: [✅ Aldım] [✏️ Farklı aldım] [❌ Almadım]
-  - Aldım: önerilen fiyat/miktarla portföye eklenir, nakit düşer, stop takibi
-  - Farklı aldım: bot "Kaç lot, hangi fiyattan?" diye sorar
-  - Almadım: kaçırılanlara düşer
-  - Cevapsız: ertesi gün bir hatırlatma, 3 gün sonra "cevapsız"
-- [ ] Karar ne olursa olsun her sinyal gölge portföyde o günkü fiyatla
-      takip edilir, karar sadece etiket
-- [x] Portföy kararlardan otomatik oluşur, elle işlem ve satış da mümkün
-- [x] Sabit alt menü: 📊 Portföyüm | 👻 Kaçırdıklarım | 📈 Karne | ➕ İşlem ekle
+Kişisel, orta vadeli (1-4 hafta) yatırım fırsatı tarayıcısı. İlk 4-8 hafta
+gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
+
+## Faz 1: Tarama, kayıt, sonuç ölçme ✅
+- [x] BIST 100 + gram gümüş + 10 kripto günlük mum taraması
+- [x] Puanlama, bütçe dağıtımı, Telegram özeti
+- [x] Çift kayıt koruması
+- [x] Kripto kaynak sırası: Binance data-api → BtcTurk → CoinGecko
+- [x] evaluate workflow'u
+- [x] İlk gerçek sinyal: AHGAZ 03.12.2026 (mum tarihi doğrulandı)
+
+## Faz 1.5: Güvenilirlik ✅
+- [x] Veri doğrulama, BIST %10 sıçrama kontrolü, kapanmış mum
+- [x] Çapraz borsa: Binance-BtcTurk %1, CoinGecko %3
+- [x] Tek transaction, healthchecks (bist, crypto, evaluate), test kapısı
+- [x] CI'da gerçek Postgres 18.7 ile view testleri
+
+## Faz 1.6: Zamanlama ve veri doğruluğu ✅ (06.12.2026)
+- [x] Kripto beklenen mum UTC'ye göre (yanlış "eski veri" alarmı giderildi)
+- [x] CoinGecko 00:00 UTC fiyatı doğru Binance mumuna hizalandı
+- [x] Eşik aşan veya eski veri: sinyal yok, uyarıda "atlandı"
+- [x] Uyarı özeti: yarıdan fazlasında aynı uyarı tek satır
+- [x] Deploy güvenliği: önce alembic upgrade, başarısızsa deploy yok;
+      Worker şema uyuşmazlığında çökmez
+- [x] Python işleri şema uyuşmazlığında taramadan çıkar
+- [x] Tek Worker cron (*/15) + kodda takvim + slot tablosu (0006)
+- [x] GitHub cron'ları yedek; slot kilidi çift çalışmayı önler
+- [x] BIST eski veride 1 saat sonra yeniden deneme, son deneme 21:00
+- [x] Herhangi bir adım düşerse Telegram alarmı
+- [ ] Canlı doğrulama: evaluate 19:00 ve kripto 21:00 Worker'dan
+      zamanında geldi, yedek cron ikinci mesaj atmadı
+- [ ] healthchecks cron moduna geçti (Europe/Istanbul):
+      bist 30 18 * * 1-5 / 3 sa, crypto 0 9,21 * * * / 90 dk,
+      evaluate 0 19 * * * / 90 dk
+
+## Faz 2A: Etkileşim
+- [x] Cloudflare Worker: Telegram webhook, butonlara anında cevap
+- [x] Sinyal başına butonlar: Aldım / Farklı aldım / Almadım
+- [x] 24 saat "Kararı değiştir", cevapsızda 1 gün sonra hatırlatma,
+      3 gün sonra expired (hisse/gümüş işlem günü, kripto takvim günü)
+- [x] Expired sinyalde 7 gün "Aslında karar verdim"
+- [x] Alt menü: Portföyüm | Kaçırdıklarım | Karne | İşlem ekle
+- [x] Ortalama maliyet (komisyon dahil), fazla satış reddi, tutarsızlık uyarısı
+- [ ] Uçtan uca Telegram testi (nakit ekle, karar, kararı değiştir,
+      fazla satış, Kaçırdıklarım, Karne; butonlar 1-2 sn)
+- [ ] Neon tablolarını gözle kontrol
 
 ## Faz 2B: Takip ve kıyas (onaylandı)
-- [ ] Gölge portföy
-- [ ] Kaçırdıklarım listesi: "alsaydın şu an +X TL (%Y)", stop olur muydu,
-      toplam kaçırılan getiri
-- [ ] Sinyal detayı: giriş, bugün, en yüksek/en düşük, stop durumu,
-      BIST 100 ve mevduat kıyası
-- [ ] Kıyaslar: BIST 100, mevduat (TCMB EVDS), dolar, gram altın,
-      rastgele seçim
-- [ ] Haftalık karne + "senin seçimlerin vs sistem" (aldıkların vs almadıkların)
+- [ ] Gölge portföy: her sinyal karardan bağımsız o günkü fiyatla sanal
+      pozisyon; stop kırılınca veya en uzun vadede kapanır (hisse/gümüş
+      20 işlem günü, kripto 30 gün); günlük snapshot
+- [ ] Kıyaslar: BIST 100, mevduat (TCMB EVDS, EVDS_API_KEY), dolar,
+      gram altın (GC=F × USDTRY / 31.1035), rastgele seçim portföyü
+      (aynı evren, seed kayıtlı)
+- [ ] Kaçırdıklarım: "alsaydın +X TL (%Y)", stop olur muydu, toplam
+- [ ] Sinyal detayı: giriş, bugün, en yüksek/en düşük, stop durumu, kıyaslar
 - [ ] Stop uyarıları butonlu: [Sattım] [Tutuyorum]
-- [ ] Bütçeyi varlık sınıflarına böl (hisse %60, kripto %25, gümüş %15)
-- [ ] Gümüş dinamik eşik: tatil boşluğunda gün sayısına göre değerlendir,
-      sabit %8 yerine 20 günlük oynaklığa göre eşik
+- [ ] Bütçe varlık sınıflarına: hisse %60, kripto %25, gümüş %15
+- [ ] Portföy farkındalığı: payı %20'yi geçen varlığa yeni bütçe yok,
+      yoğunlaşma uyarısı
+- [ ] Gümüş dinamik eşik: tatil boşluğunda gün sayısına göre, sabit %8
+      yerine 20 günlük oynaklık
+- [ ] Haftalık karne (pazar 20:00): tutma oranı, ortalama getiri, kıyaslar,
+      en iyi/en kötü, kural bazında başarı, senin seçimlerin vs sistem,
+      50 sonuç altında güvenilmezlik uyarısı
+- [ ] Yedek cron ön kontrolü: slot bittiyse testlere girmeden çık
 
 ## Faz 2C: Güvenlik ağı
-- [ ] Haftalık şifreli pg_dump yedeği
+- [ ] Haftalık pg_dump, BACKUP_PASSPHRASE ile gpg şifreli, Actions
+      artifact 90 gün, Neon sürümüyle uyumlu pg_dump
 
 ## Faz 3: Öğrenme
-- [ ] Piyasadan öğrenme: tüm sinyallerin sonuçlarıyla kural ağırlıkları
-      (kullanıcının kararları bu hesabı etkilemez)
-- [ ] Geriye dönük test, komisyon dahil, hayatta kalan yanılgısı notu
-- [ ] En az 50-100 tamamlanmış sonuç olmadan ağırlık değişmez
-- [ ] Sonra: kullanıcıdan öğrenme (tercihlere göre sıralama)
+- [ ] Tüm sinyallerin sonuçlarıyla kural ağırlıkları (kullanıcı kararları
+      etkilemez), 50-100 sonuç olmadan değişmez
+- [ ] Geriye dönük test (backtesting.py / vectorbt), komisyon dahil,
+      eğitim/test ayrımı, hayatta kalan yanılgısı notu
+- [ ] Sonra: kullanıcı tercihlerinden öğrenme
+- [ ] İleride: scikit-learn / LightGBM
 
 ## Faz 4: Panel
-- [ ] Telegram Mini App (Cloudflare'de ücretsiz), Streamlit yerine
+- [ ] Telegram Mini App (Cloudflare, ücretsiz), Streamlit yerine
 
 ## Teknik notlar
-- Worker tetik anahtarı GitHub'da `WORKER_GITHUB_TOKEN`. Deploy bu değeri
-  Worker'a `GITHUB_DISPATCH_TOKEN` olarak yükler, değer loga yazılmaz.
-  Yenilemek: GitHub secret'ını güncelle, deploy_worker işini elle tekrar çalıştır.
-- pandas-ta beta, sorun çıkarsa göstergeleri kendi koduna taşı
-- GitHub runner'ları ABD'de: konum kısıtlı API'leri yerelde değil
-  Actions'ta test et
-
-  - [ ] CoinGecko ile çapraz kontrolde eşik %3 olsun (ortalama fiyat ve farklı
-      saat damgası yüzünden). Binance-BtcTurk kıyası %1'de kalsın.
+- Worker tetik anahtarı GitHub'da WORKER_GITHUB_TOKEN; deploy bunu Worker'a
+  GITHUB_DISPATCH_TOKEN olarak yükler, değer loga yazılmaz. Yenileme (90
+  günde bir): GitHub secret'ını güncelle, deploy_worker işini elle çalıştır.
+  401/403'te Worker günde bir Telegram uyarısı atar.
+- Migration'lar geriye uyumlu yazılır (önce ekle, sonra kullan, sonra sil).
+  Migration'ı yalnız deploy workflow'u uygular.
+- Slot, planlanan andan hesaplanır, çalışmanın başladığı andan değil.
+- GitHub runner'ları ABD'de: konum kısıtlı API'leri Actions'ta test et.
+- BtcTurk'te BNB çifti yok; BNB her zaman CoinGecko ile kıyaslanır.
+- pandas-ta 0.4.71b0'a sabit (beta); sorun çıkarsa göstergeleri kendi koda taşı.
+- Private repo: ayda 2.000 Actions dakikası, kullanımı izle.
+- GitGuardian repoyu izliyor, açık kalsın.
+- Çalışma düzeni: plan → kontrol → onay → dilim dilim commit, her dilimde
+  push + CI yeşil.
+- İleride (gelir olursa): küçük VPS, KAP/haber analizi için AI API,
+  lisanslı anlık BIST verisi.
