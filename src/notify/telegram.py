@@ -150,15 +150,43 @@ def split_message(text: str, limit: int = TELEGRAM_MAX_CHARS) -> list[str]:
     return parts
 
 
-def _warning_block(warnings: list[dict]) -> str:
+def _warning_noun(title: str) -> str:
+    if title == "BIST":
+        return "hissede"
+    if title == "Kripto":
+        return "kriptoda"
+    return "varlıkta"
+
+
+def _warning_rows(warnings: list[dict], *, scanned: int, title: str) -> list[str]:
+    grouped: dict[str, list[str]] = {}
+    for item in warnings:
+        grouped.setdefault(str(item.get("message", "")), []).append(str(item.get("symbol", "?")))
+    total = scanned if scanned > 0 else len(warnings)
+    shared: set[str] = set()
+    rows: list[str] = []
+    if total > 0:
+        for message, symbols in grouped.items():
+            if len(symbols) * 2 > total:
+                shared.add(message)
+                rows.append(f"- {len(symbols)}/{total} {_warning_noun(title)} {message}")
+    for item in warnings:
+        message = str(item.get("message", ""))
+        if message in shared:
+            continue
+        rows.append(f"- {item.get('symbol', '?')}: {message}")
+    return rows
+
+
+def _warning_block(warnings: list[dict], *, scanned: int = 0, title: str = "") -> str:
     if not warnings:
         return ""
-    shown = warnings[:TELEGRAM_ERROR_LINE_LIMIT]
-    rows = [f"- {item.get('symbol', '?')}: {item.get('message', '')}" for item in shown]
-    hidden = len(warnings) - len(shown)
+    rows = _warning_rows(warnings, scanned=scanned, title=title)
+    shown = rows[:TELEGRAM_ERROR_LINE_LIMIT]
+    hidden = len(rows) - len(shown)
     if hidden > 0:
-        rows.append(f"- ve {hidden} uyarı daha")
-    return "\n\n🔎 Veri uyarıları\n" + "\n".join(rows)
+        shown.append(f"- ve {hidden} uyarı daha")
+    return "\n\n🔎 Veri uyarıları\n" + "\n".join(shown)
 
 
 def health_line(*, scanned: int, warnings: int, errors: int, elapsed_seconds: int) -> str:
@@ -254,10 +282,11 @@ def build_scan_summary(
     health: str | None = None,
     unsaved: list[str] | None = None,
     inconsistencies: list[str] | None = None,
+    scanned: int = 0,
 ) -> str:
     stamp = when.strftime("%d.%m.%Y %H:%M")
     header = f"📊 Günlük Tarama ({title}) | {stamp}"
-    notes = _warning_block(warnings or []) + _error_block(errors)
+    notes = _warning_block(warnings or [], scanned=scanned, title=title) + _error_block(errors)
     if health:
         notes += "\n" + health
     failed = _unsaved_line(unsaved or [])

@@ -68,6 +68,44 @@ def test_scan_message_lists_lot_stop_and_reason() -> None:
     assert all(len(item["callback_data"].encode()) <= 64 for item in buttons)
 
 
+def test_majority_warning_is_one_line_and_exceptions_stay_listed() -> None:
+    message = "son veri 2026-12-03, beklenen 2026-12-04, atlandı"
+    warnings = [{"symbol": f"S{index}", "message": message} for index in range(100)]
+    warnings.append({"symbol": "THYAO", "message": "fiyat sıfır, boş veya negatif"})
+    text = build_scan_summary(
+        title="BIST",
+        when=datetime(2026, 12, 5, 1, 42),
+        budget=Decimal("50000"),
+        signal_count=0,
+        skipped_short=0,
+        errors=[],
+        warnings=warnings,
+        scanned=101,
+    )
+    assert "100/101 hissede son veri 2026-12-03, beklenen 2026-12-04, atlandı" in text
+    assert "- THYAO: fiyat sıfır, boş veya negatif" in text
+    assert "S0:" not in text
+    assert "S99:" not in text
+
+
+def test_half_of_the_warnings_stay_listed_one_by_one() -> None:
+    warnings = [{"symbol": f"A{index}", "message": "aynı"} for index in range(5)]
+    warnings.extend({"symbol": f"B{index}", "message": "diğer"} for index in range(5))
+    text = build_scan_summary(
+        title="BIST",
+        when=datetime(2026, 12, 5, 1, 42),
+        budget=Decimal("50000"),
+        signal_count=0,
+        skipped_short=0,
+        errors=[],
+        warnings=warnings,
+        scanned=10,
+    )
+    assert "5/10" not in text
+    assert "- A0: aynı" in text
+    assert "- B4: diğer" in text
+
+
 def test_summary_names_a_portfolio_inconsistency() -> None:
     text = build_scan_summary(
         title="BIST",

@@ -221,6 +221,7 @@ def _scan(repo: Repository, settings: Settings, title: str, asset_types: list[st
         skipped_short=len(stats.skipped_short),
         errors=stats.errors,
         warnings=stats.warnings,
+        scanned=stats.scanned,
         unsaved=unsaved,
         inconsistencies=inconsistent,
         health=health_line(
