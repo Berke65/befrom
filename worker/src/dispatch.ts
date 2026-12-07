@@ -26,41 +26,85 @@ ON CONFLICT (slot_key) DO NOTHING
 RETURNING slot_key
 `;
 
-export const AUTH_WARNING_TEXT = "GitHub tetikleme anahtarının süresi dolmuş veya yetkisi yok.";
+export const MISSING_TOKEN_TEXT = "Worker'da GitHub anahtarı tanımlı değil";
+
+const GITHUB_STATUS_TEXT: Record<number, string> = {
+  401: "anahtar geçersiz/süresi dolmuş",
+  403: "erişim reddedildi (yetki veya istek başlığı)",
+  404: "workflow veya repo bulunamadı",
+  422: "workflow input'u uyuşmuyor",
+};
+
+export function clipGithubBody(body: string, token: string): string {
+  const hidden = token ? body.split(token).join("***") : body;
+  return hidden.slice(0, 200);
+}
+
+export function githubFailureText(status: number, body: string, token = ""): string | null {
+  const reason = GITHUB_STATUS_TEXT[status];
+  if (!reason) return null;
+  const snippet = clipGithubBody(body, token);
+  return snippet ? `GitHub ${status}: ${reason}\n${snippet}` : `GitHub ${status}: ${reason}`;
+}
+
+export function dispatchHeaders(token: string): Record<string, string> {
+  return {
+    "User-Agent": "befrom-worker",
+    Accept: "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28",
+    Authorization: `Bearer ${token}`,
+    "Content-Type": "application/json",
+  };
+}
 
 export async function dispatchWorkflow(
   fetchFn: typeof fetch,
   token: string,
   item: DueSlot,
-): Promise<number> {
+): Promise<{ status: number; body: string }> {
   const response = await fetchFn(
     `https://api.github.com/repos/${REPO}/actions/workflows/${WORKFLOW}/dispatches`,
     {
       method: "POST",
-      headers: {
-        authorization: `Bearer ${token}`,
-        accept: "application/vnd.github+json",
-        "content-type": "application/json",
-        "x-github-api-version": "2022-11-28",
-      },
+      headers: dispatchHeaders(token),
       body: JSON.stringify({
         ref: "main",
         inputs: { mode: item.job, slot: item.slot },
       }),
     },
   );
-  return response.status;
+  return { status: response.status, body: clipGithubBody(await response.text(), token) };
 }
 
 export async function dispatchOnceWithRetry(
   fetchFn: typeof fetch,
   token: string,
   item: DueSlot,
-): Promise<number> {
+): Promise<{ status: number; body: string }> {
   const first = await dispatchWorkflow(fetchFn, token, item);
-  if (first >= 200 && first < 300) return first;
-  console.error(JSON.stringify({ slot: item.slot, status: first, retry: true }));
-  return dispatchWorkflow(fetchFn, token, item);
+  if (first.status >= 200 && first.status < 300) return first;
+  console.log(githubFailureText(first.status, first.body, token) ?? `GitHub ${first.status}\n${first.body}`);
+  const second = await dispatchWorkflow(fetchFn, token, item);
+  if (second.status < 200 || second.status >= 300) {
+    console.log(githubFailureText(second.status, second.body, token) ?? `GitHub ${second.status}\n${second.body}`);
+  }
+  return second;
+}
+
+export async function startDispatch(
+  db: Database,
+  fetchFn: typeof fetch,
+  token: string | undefined,
+  now: Date,
+  notify: (text: string) => Promise<void>,
+): Promise<string[]> {
+  const trimmed = (token ?? "").trim();
+  if (!trimmed) {
+    console.log(MISSING_TOKEN_TEXT);
+    if (await claimAuthWarning(db, now)) await notify(MISSING_TOKEN_TEXT);
+    return [];
+  }
+  return runDueSlots(db, fetchFn, trimmed, now, notify);
 }
 
 export async function runDueSlots(
@@ -68,10 +112,10 @@ export async function runDueSlots(
   fetchFn: typeof fetch,
   token: string,
   now: Date,
-  notifyAuth: () => Promise<void>,
+  notify: (text: string) => Promise<void>,
 ): Promise<string[]> {
   const sent: string[] = [];
-  let authFailed = false;
+  let warning: string | null = null;
   for (const item of dueSlots(now)) {
     const rows = await db.query(
       "SELECT status, dispatched_at FROM run_slots WHERE slot_key = $1",
@@ -79,12 +123,13 @@ export async function runDueSlots(
     );
     if (!shouldDispatch(slotState(rows), now, item.final)) continue;
     await db.query(MARK_DISPATCHED, [item.slot]);
-    const status = await dispatchOnceWithRetry(fetchFn, token, item);
+    const result = await dispatchOnceWithRetry(fetchFn, token, item);
     sent.push(item.slot);
-    if (shouldWarnAuth(status)) authFailed = true;
+    const text = githubFailureText(result.status, result.body, token);
+    if (text && shouldWarnAuth(result.status)) warning = text;
   }
-  if (authFailed && await claimAuthWarning(db, now)) {
-    await notifyAuth();
+  if (warning && await claimAuthWarning(db, now)) {
+    await notify(warning);
   }
   return sent;
 }

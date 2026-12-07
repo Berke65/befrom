@@ -78,6 +78,16 @@ jobs:
           workingDirectory: worker
           command: secret list
 
+      - name: GitHub anahtarı
+        env:
+          WORKER_GITHUB_TOKEN: ${{ secrets.WORKER_GITHUB_TOKEN }}
+        run: |
+          if [ -z "${WORKER_GITHUB_TOKEN//[[:space:]]/}" ]; then
+            echo "WORKER_GITHUB_TOKEN boş"
+            exit 1
+          fi
+          echo "WORKER_GITHUB_TOKEN var"
+
       - name: Yayınla
         id: deploy
         uses: cloudflare/wrangler-action@v4

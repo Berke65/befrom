@@ -81,7 +81,7 @@ export function shouldDispatch(row: SlotState | null, now: Date, final: boolean)
 }
 
 export function shouldWarnAuth(status: number): boolean {
-  return status === 401 || status === 403;
+  return status === 401 || status === 403 || status === 404 || status === 422;
 }
 
 export function authWarningSlot(now: Date): string {
