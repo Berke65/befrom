@@ -29,8 +29,12 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 - [x] GitHub cron'ları yedek; slot kilidi çift çalışmayı önler
 - [x] BIST eski veride 1 saat sonra yeniden deneme, son deneme 21:00
 - [x] Herhangi bir adım düşerse Telegram alarmı
-- [ ] Canlı doğrulama: evaluate 19:00 ve kripto 21:00 Worker'dan
-      zamanında geldi, yedek cron ikinci mesaj atmadı
+- [x] Worker dispatch düzeltmesi (User-Agent), 9a62c84; canlıda doğrulandı 07-09.12
+- [x] Canlı işlerden ruff/pytest çıkarıldı, test kapısı push CI'da; CI'da saat
+      +30/+400 gün kaydırmalı koşu (saatli bomba yakalayıcı), 14154b4
+- [ ] Yedek cron, son deneme saati geçmiş slotu çalıştırmaz, ping atmaz
+- [x] Worker tetiklemesi zamanında (07-09.12)
+- [ ] Testsiz canlı iş yeşil
 - [ ] healthchecks cron moduna geçti (Europe/Istanbul):
       bist 30 18 * * 1-5 / 3 sa, crypto 0 9,21 * * * / 90 dk,
       evaluate 0 19 * * * / 90 dk
@@ -65,7 +69,9 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 - [ ] Haftalık karne (pazar 20:00): tutma oranı, ortalama getiri, kıyaslar,
       en iyi/en kötü, kural bazında başarı, senin seçimlerin vs sistem,
       50 sonuç altında güvenilmezlik uyarısı
-- [ ] Yedek cron ön kontrolü: slot bittiyse testlere girmeden çık
+- [ ] Yedek cron ön kontrolü: süre/slot kontrolü pip install'dan önce
+- [ ] Testlerde dış ağ engeli, test bağımlılıkları canlı kurulumdan ayrı
+- [ ] İnceleme: 18:30 BIST mumu ile kesinleşmiş Yahoo mumu kapanış/hacim karşılaştırması
 
 ## Faz 2C: Güvenlik ağı
 - [ ] Haftalık pg_dump, BACKUP_PASSPHRASE ile gpg şifreli, Actions
@@ -90,6 +96,9 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 - Migration'lar geriye uyumlu yazılır (önce ekle, sonra kullan, sonra sil).
   Migration'ı yalnız deploy workflow'u uygular.
 - Slot, planlanan andan hesaplanır, çalışmanın başladığı andan değil.
+- Testler gerçek saate ve canlı veriye bağlı olamaz; saat parametreyle verilir.
+- Yahoo BIST günlük mumu akşam anlık fiyattan oluşur, kesinleşmiş hali ertesi gün geç gelir.
+- GitHub yedek cron'u 13 saate kadar gecikebilir; geç gelen cron önceki slotu hesaplar.
 - GitHub runner'ları ABD'de: konum kısıtlı API'leri Actions'ta test et.
 - BtcTurk'te BNB çifti yok; BNB her zaman CoinGecko ile kıyaslanır.
 - pandas-ta 0.4.71b0'a sabit (beta); sorun çıkarsa göstergeleri kendi koda taşı.
