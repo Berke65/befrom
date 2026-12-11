@@ -70,7 +70,7 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       en iyi/en kötü, kural bazında başarı, senin seçimlerin vs sistem,
       50 sonuç altında güvenilmezlik uyarısı
 - [ ] Yedek cron ön kontrolü: süre/slot kontrolü pip install'dan önce
-- [ ] Testlerde dış ağ engeli, test bağımlılıkları canlı kurulumdan ayrı
+- [x] Testlerde dış ağ engeli, test bağımlılıkları canlı kurulumdan ayrı
 - [ ] İnceleme: 18:30 BIST mumu ile kesinleşmiş Yahoo mumu kapanış/hacim karşılaştırması
 
 ## Faz 2C: Güvenlik ağı
