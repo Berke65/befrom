@@ -71,7 +71,7 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       50 sonuç altında güvenilmezlik uyarısı
 - [ ] Yedek cron ön kontrolü: süre/slot kontrolü pip install'dan önce
 - [x] Testlerde dış ağ engeli, test bağımlılıkları canlı kurulumdan ayrı
-- [ ] İnceleme: 18:30 BIST mumu ile kesinleşmiş Yahoo mumu kapanış/hacim karşılaştırması
+- [x] İnceleme: 18:30 BIST mumu ile kesinleşmiş Yahoo mumu kapanış/hacim karşılaştırması
 
 ## Faz 2C: Güvenlik ağı
 - [ ] Haftalık pg_dump, BACKUP_PASSPHRASE ile gpg şifreli, Actions
