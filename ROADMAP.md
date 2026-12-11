@@ -51,27 +51,33 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       fazla satış, Kaçırdıklarım, Karne; butonlar 1-2 sn)
 - [ ] Neon tablolarını gözle kontrol
 
-## Faz 2B: Takip ve kıyas (onaylandı)
-- [ ] Gölge portföy: her sinyal karardan bağımsız o günkü fiyatla sanal
-      pozisyon; stop kırılınca veya en uzun vadede kapanır (hisse/gümüş
+## Faz 2B 1. tur: gölge, kıyas, gümüş eşiği, bütçe
+- [ ] Gölge portföy: her sinyal karardan bağımsız, sonraki mumun açılışıyla
+      sanal pozisyon; stop kırılınca veya en uzun vadede kapanır (hisse/gümüş
       20 işlem günü, kripto 30 gün); günlük snapshot
 - [ ] Kıyaslar: BIST 100, mevduat (TCMB EVDS, EVDS_API_KEY), dolar,
       gram altın (GC=F × USDTRY / 31.1035), rastgele seçim portföyü
       (aynı evren, seed kayıtlı)
-- [ ] Kaçırdıklarım: "alsaydın +X TL (%Y)", stop olur muydu, toplam
-- [ ] Sinyal detayı: giriş, bugün, en yüksek/en düşük, stop durumu, kıyaslar
-- [ ] Stop uyarıları butonlu: [Sattım] [Tutuyorum]
+- [ ] Gümüş dinamik eşik: tatil boşluğunda gün sayısına göre, sabit %8
+      yerine 20 günlük oynaklık
 - [ ] Bütçe varlık sınıflarına: hisse %60, kripto %25, gümüş %15
 - [ ] Portföy farkındalığı: payı %20'yi geçen varlığa yeni bütçe yok,
       yoğunlaşma uyarısı
-- [ ] Gümüş dinamik eşik: tatil boşluğunda gün sayısına göre, sabit %8
-      yerine 20 günlük oynaklık
+- [x] Yedek cron ön kontrolü: süre kontrolü pip'ten önce, slot kontrolü
+      pip'ten hemen sonra, indirmeden önce
+- [x] Testlerde dış ağ engeli, test bağımlılıkları canlı kurulumdan ayrı
+- [ ] İnceleme: 18:30 BIST mumu ile kesinleşmiş Yahoo mumu kapanış/hacim
+      karşılaştırması; sonuçsuz, ilk yazım üzerine yazılmış; ilk görülen
+      kapanış/hacim sütunu gölge portföy dilimine eklendi, 1 hafta sonra
+      karşılaştırılacak
+
+## Faz 2B 2. tur: kaçırdıklarım, stop, karne
+- [ ] Kaçırdıklarım: "alsaydın +X TL (%Y)", stop olur muydu, toplam
+- [ ] Sinyal detayı: giriş, bugün, en yüksek/en düşük, stop durumu, kıyaslar
+- [ ] Stop uyarıları butonlu: [Sattım] [Tutuyorum]
 - [ ] Haftalık karne (pazar 20:00): tutma oranı, ortalama getiri, kıyaslar,
       en iyi/en kötü, kural bazında başarı, senin seçimlerin vs sistem,
       50 sonuç altında güvenilmezlik uyarısı
-- [ ] Yedek cron ön kontrolü: süre/slot kontrolü pip install'dan önce
-- [x] Testlerde dış ağ engeli, test bağımlılıkları canlı kurulumdan ayrı
-- [x] İnceleme: 18:30 BIST mumu ile kesinleşmiş Yahoo mumu kapanış/hacim karşılaştırması
 
 ## Faz 2C: Güvenlik ağı
 - [ ] Haftalık pg_dump, BACKUP_PASSPHRASE ile gpg şifreli, Actions
