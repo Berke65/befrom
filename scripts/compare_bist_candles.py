@@ -66,6 +66,7 @@ def _load_db(url: str) -> dict[str, list[tuple[date, Decimal, Decimal]]]:
         FROM price_history p
         JOIN assets a ON a.id = p.asset_id
         WHERE a.asset_type = 'stock'
+          AND a.is_benchmark = false
           AND p.date >= :start
           AND p.date <= :end
         ORDER BY a.symbol, p.date
@@ -82,35 +83,55 @@ def _load_db(url: str) -> dict[str, list[tuple[date, Decimal, Decimal]]]:
     return grouped
 
 
+def _symbol_frame(raw: pd.DataFrame, symbol: str) -> pd.DataFrame:
+    if not isinstance(raw.columns, pd.MultiIndex):
+        return raw
+    tickers = set(raw.columns.get_level_values(1))
+    prices = set(raw.columns.get_level_values(0))
+    if symbol in tickers:
+        frame = raw.xs(symbol, axis=1, level=1)
+        return frame if isinstance(frame, pd.DataFrame) else pd.DataFrame()
+    if symbol in prices:
+        frame = raw[symbol]
+        return frame if isinstance(frame, pd.DataFrame) else pd.DataFrame()
+    return pd.DataFrame()
+
+
+def _bars_from_frame(frame: pd.DataFrame) -> dict[date, tuple[Decimal, Decimal]]:
+    bars: dict[date, tuple[Decimal, Decimal]] = {}
+    if frame.empty or "Close" not in frame.columns:
+        return bars
+    for index, row in frame.iterrows():
+        close = _as_decimal(row["Close"])
+        volume = _as_decimal(row["Volume"]) if "Volume" in frame.columns else Decimal(0)
+        if close is None or volume is None:
+            continue
+        bars[_bar_date(index)] = (close, volume)
+    return bars
+
+
 def _load_yahoo(symbols: list[str]) -> dict[str, dict[date, tuple[Decimal, Decimal]]]:
-    raw = yf.download(
-        symbols,
-        start="2026-12-01",
-        end="2026-12-12",
-        interval="1d",
-        auto_adjust=True,
-        progress=False,
-        threads=False,
-    )
     found: dict[str, dict[date, tuple[Decimal, Decimal]]] = {}
-    if raw is None or raw.empty:
-        return found
-    for symbol in symbols:
-        if isinstance(raw.columns, pd.MultiIndex):
-            level0 = set(raw.columns.get_level_values(0))
-            if symbol not in level0:
-                continue
-            frame = raw[symbol]
-        else:
-            frame = raw
-        bars: dict[date, tuple[Decimal, Decimal]] = {}
-        for index, row in frame.iterrows():
-            close = _as_decimal(row["Close"])
-            volume = _as_decimal(row["Volume"])
-            if close is None or volume is None:
-                continue
-            bars[_bar_date(index)] = (close, volume)
-        found[symbol] = bars
+    for start in range(0, len(symbols), 25):
+        batch = symbols[start : start + 25]
+        try:
+            raw = yf.download(
+                batch,
+                start="2026-12-01",
+                end="2026-12-12",
+                interval="1d",
+                auto_adjust=True,
+                progress=False,
+                threads=False,
+            )
+        except Exception as exc:
+            print(f"yahoo indirilemedi: {type(exc).__name__}")
+            continue
+        if raw is None or raw.empty:
+            print("yahoo boş parti")
+            continue
+        for symbol in batch:
+            found[symbol] = _bars_from_frame(_symbol_frame(raw, symbol))
     return found
 
 
