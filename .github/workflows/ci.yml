@@ -44,6 +44,18 @@ jobs:
           TEST_DATABASE_URL: postgresql+psycopg://postgres@localhost:5432/befrom_test
         run: pytest
 
+      - name: Pytest +30 gün
+        env:
+          TEST_DATABASE_URL: postgresql+psycopg://postgres@localhost:5432/befrom_test
+          PYTEST_CLOCK_SHIFT_DAYS: "30"
+        run: pytest
+
+      - name: Pytest +400 gün
+        env:
+          TEST_DATABASE_URL: postgresql+psycopg://postgres@localhost:5432/befrom_test
+          PYTEST_CLOCK_SHIFT_DAYS: "400"
+        run: pytest
+
   worker:
     runs-on: ubuntu-latest
     defaults:

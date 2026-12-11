@@ -9,4 +9,5 @@ requests>=2.32,<3
 python-dotenv>=1.0,<2
 holidays>=0.60,<1
 pytest>=8.3,<9
+time-machine>=2.16,<4
 ruff>=0.8,<1

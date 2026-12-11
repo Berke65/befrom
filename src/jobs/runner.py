@@ -101,7 +101,11 @@ def _known_error(errors: list[dict], symbol: str) -> bool:
 
 
 def _store_prices(
-    repo: Repository, assets: list[Asset], errors: list[dict]
+    repo: Repository,
+    assets: list[Asset],
+    errors: list[dict],
+    *,
+    now: datetime | None = None,
 ) -> dict[str, list[QualityIssue]]:
     fetched, fetch_errors, issues = collect_prices(
         [PriceTarget(asset.symbol, asset_type_value(asset.asset_type)) for asset in assets]
@@ -109,7 +113,11 @@ def _store_prices(
     errors.extend(fetch_errors)
     for asset in assets:
         asset_type = asset_type_value(asset.asset_type)
-        candles = closed_candles(fetched.get(asset.symbol, []), asset_type=asset_type)
+        candles = closed_candles(
+            fetched.get(asset.symbol, []),
+            asset_type=asset_type,
+            now=now,
+        )
         if candles:
             repo.upsert_prices(asset.id, candles)
             continue
@@ -149,7 +157,7 @@ def _scan(
     if "stock" in asset_types or "commodity" in asset_types:
         price_assets.extend(repo.list_benchmarks())
     price_assets = _dedupe(price_assets)
-    fetched_issues = _store_prices(repo, price_assets, stats.errors)
+    fetched_issues = _store_prices(repo, price_assets, stats.errors, now=now)
     if defer_bist and _stocks_are_behind(repo, trade_assets, now):
         stats.deferred = True
         logger.info("BIST verisi geride, slot bekliyor")
@@ -362,9 +370,19 @@ def _save_signal(
     )
 
 
-def _evaluate(repo: Repository, *, manual: bool = False) -> EvalStats:
+def _evaluate(
+    repo: Repository,
+    *,
+    manual: bool = False,
+    now: datetime | None = None,
+) -> EvalStats:
     stats = EvalStats()
-    today = datetime.now(TIMEZONE).date()
+    moment = now if now is not None else datetime.now(TIMEZONE)
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=TIMEZONE)
+    else:
+        moment = moment.astimezone(TIMEZONE)
+    today = moment.date()
     pending: list[tuple] = []
     needed: set[int] = set()
     missing_benchmarks: set[str] = set()
@@ -391,7 +409,7 @@ def _evaluate(repo: Repository, *, manual: bool = False) -> EvalStats:
             )
 
     if needed:
-        _store_prices(repo, repo.get_by_ids(list(needed)), stats.errors)
+        _store_prices(repo, repo.get_by_ids(list(needed)), stats.errors, now=moment)
 
     prices: dict[int, list] = {}
     lines: list[OutcomeLine] = []
@@ -460,7 +478,7 @@ def _evaluate(repo: Repository, *, manual: bool = False) -> EvalStats:
 
     if lines or stats.errors:
         stats.message = build_outcome_message(
-            when=datetime.now(TIMEZONE),
+            when=moment,
             lines=lines,
             errors=stats.errors,
             manual=manual,

@@ -3,6 +3,8 @@
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
+from src.config import TIMEZONE
+from src.data.types import Candle
 from src.db.models import AssetType
 from src.evaluation.reminders import EXPIRED_TEXT, decision_action, follow_pending_decisions
 from src.jobs.runner import _evaluate
@@ -105,6 +107,7 @@ def test_expiry_without_a_message_id_only_closes_the_decision() -> None:
 
 def test_evaluate_includes_a_due_reminder(monkeypatch) -> None:
     start = date(2026, 12, 3)
+    moment = datetime(2026, 12, 4, 19, 0, tzinfo=TIMEZONE)
     repo, signal_id = _pending(start)
     repo.add_asset(
         symbol="XU100.IS",
@@ -113,15 +116,22 @@ def test_evaluate_includes_a_due_reminder(monkeypatch) -> None:
         is_active=False,
         is_benchmark=True,
     )
+    price = Decimal("100")
+    bar = Candle(
+        date=date(2026, 12, 4),
+        open=price,
+        high=price,
+        low=price,
+        close=price,
+        volume=Decimal("1"),
+    )
 
-    class Clock(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            moment = datetime(2026, 12, 4, 19, 0)
-            return moment if tz is None else moment.replace(tzinfo=tz)
+    def collect(_targets: object) -> tuple[dict, list, dict]:
+        return {"AHGAZ.IS": [bar], "XU100.IS": [bar]}, [], {}
 
-    monkeypatch.setattr("src.jobs.runner.datetime", Clock)
-    stats = _evaluate(repo)
+    monkeypatch.setattr("src.jobs.runner.collect_prices", collect)
+    stats = _evaluate(repo, now=moment)
+    assert stats.created == 0
     assert stats.outgoing[0].text == f"#{signal_id} AHGAZ için kararını vermedin"
 
 
