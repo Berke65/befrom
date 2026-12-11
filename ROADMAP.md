@@ -32,7 +32,7 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 - [x] Worker dispatch düzeltmesi (User-Agent), 9a62c84; canlıda doğrulandı 07-09.12
 - [x] Canlı işlerden ruff/pytest çıkarıldı, test kapısı push CI'da; CI'da saat
       +30/+400 gün kaydırmalı koşu (saatli bomba yakalayıcı), 14154b4
-- [ ] Yedek cron, son deneme saati geçmiş slotu çalıştırmaz, ping atmaz
+- [x] Yedek cron, son deneme saati geçmiş slotu çalıştırmaz, ping atmaz
 - [x] Worker tetiklemesi zamanında (07-09.12)
 - [ ] Testsiz canlı iş yeşil
 - [ ] healthchecks cron moduna geçti (Europe/Istanbul):

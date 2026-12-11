@@ -40,10 +40,21 @@ jobs:
           python-version: "3.12"
           cache: pip
 
+      - name: Süre kontrolü
+        id: deadline
+        env:
+          SCAN_EVENT: ${{ github.event_name }}
+          SCAN_SCHEDULE: ${{ github.event.schedule }}
+          SCAN_SLOT: ${{ inputs.slot }}
+          TZ: Europe/Istanbul
+        run: python -m src.jobs.backup_gate
+
       - name: Bağımlılıklar
+        if: steps.deadline.outputs.skip != 'true'
         run: pip install -r requirements.txt
 
       - name: Mod
+        if: steps.deadline.outputs.skip != 'true'
         id: mode
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
@@ -58,6 +69,7 @@ jobs:
           fi
 
       - name: Çalıştır
+        if: steps.deadline.outputs.skip != 'true'
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}

@@ -9,6 +9,7 @@ import sys
 from datetime import datetime
 
 from src.config import TIMEZONE
+from src.jobs.calendar import late_backup_line
 from src.jobs.runner import run
 from src.jobs.slots import resolve_invocation
 
@@ -24,6 +25,15 @@ def main(argv: list[str] | None = None) -> int:
         help="bist: hisse ve gümüş, crypto: kripto, evaluate: sonuç ölçümü, all: üçü",
     )
     args = parser.parse_args(argv)
+    late = late_backup_line(
+        os.getenv("SCAN_EVENT", ""),
+        os.getenv("SCAN_SCHEDULE", ""),
+        os.getenv("SCAN_SLOT", ""),
+        datetime.now(TIMEZONE),
+    )
+    if late:
+        print(late, flush=True)
+        return 0
     slot, manual = resolve_invocation(
         os.getenv("SCAN_EVENT", ""),
         os.getenv("SCAN_SCHEDULE", ""),
