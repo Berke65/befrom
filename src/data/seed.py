@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import csv
 import logging
+import secrets
 
 from src.config import (
     ASSET_TYPES,
     BENCHMARK_SYMBOLS,
     DEFAULT_RULE_WEIGHTS,
+    DEPOSIT_WITHHOLDING,
+    GOLD_FUTURES_SYMBOL,
+    GOLD_SYMBOL,
     SILVER_FUTURES_SYMBOL,
     SILVER_SYMBOL,
     USDTRY_SYMBOL,
@@ -30,6 +34,10 @@ def to_storage_symbol(kod: str, asset_type: str) -> str:
         return SILVER_FUTURES_SYMBOL
     if code in {"XAG_GRAM", "GUMUS"}:
         return SILVER_SYMBOL
+    if code in {"GC=F", "GC"}:
+        return GOLD_FUTURES_SYMBOL
+    if code in {"XAU_GRAM", "ALTIN"}:
+        return GOLD_SYMBOL
     if code in {"XU100", "XU100.IS"}:
         return XU100_SYMBOL
     if asset_type == "stock":
@@ -69,6 +77,12 @@ def seed_assets(repo: Repository) -> int:
             written += 1
     logger.info("%s varlık CSV'den işlendi", written)
     return written
+
+
+def seed_settings(repo: Repository) -> None:
+    """Stopaj ve rastgele seed bir kez yazılır. Sonraki çalışmalar değiştirmez."""
+    repo.ensure_setting("deposit_withholding", format(DEPOSIT_WITHHOLDING, "f"))
+    repo.ensure_setting("random_seed", secrets.token_hex(16))
 
 
 def seed_rule_weights(repo: Repository) -> None:

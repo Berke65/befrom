@@ -152,6 +152,25 @@ class SignalOutcome(Base):
     signal: Mapped[Signal] = relationship(back_populates="outcomes")
 
 
+class Setting(Base):
+    """Tek satırlık ayar. Var olan değerin üzerine yazılmaz; stopaj ve seed burada durur."""
+
+    __tablename__ = "settings"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+class BenchmarkRate(Base):
+    """Kıyas faizinin gözlem tarihi ve yıllık brüt oranı."""
+
+    __tablename__ = "benchmark_rates"
+
+    series: Mapped[str] = mapped_column(String(32), primary_key=True)
+    observed_on: Mapped[date] = mapped_column(Date, primary_key=True)
+    annual_rate: Mapped[Decimal] = mapped_column(Numeric(12, 6), nullable=False)
+
+
 class PaperPosition(Base):
     """Karardan bağımsız sanal pozisyon. shadow sistem sinyali, random kıyas seçimidir."""
 

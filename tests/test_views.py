@@ -40,6 +40,8 @@ def db(engine):
             text(
                 """
                 TRUNCATE TABLE
+                    benchmark_rates,
+                    settings,
                     paper_snapshots,
                     paper_positions,
                     signal_decisions,

@@ -103,6 +103,8 @@ XAG_GRAM,Gram Gümüş,commodity,0,0,1
 XU100,BIST 100 Endeksi,stock,0,0,0
 USDTRY,Amerikan Doları,commodity,0,0,0
 SI=F,Gümüş Vadeli Ons,commodity,0,0,0
+GC=F,Altın Vadeli Ons,commodity,0,0,0
+XAU_GRAM,Gram Altın,commodity,0,0,0
 BTC,Bitcoin,crypto,0,0,1
 ETH,Ethereum,crypto,0,0,1
 SOL,Solana,crypto,0,0,1

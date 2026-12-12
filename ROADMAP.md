@@ -55,7 +55,7 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 - [x] Gölge portföy: her sinyal karardan bağımsız, sonraki mumun açılışıyla
       sanal pozisyon; stop kırılınca veya en uzun vadede kapanır (hisse/gümüş
       20 işlem günü, kripto 30 gün); günlük snapshot
-- [ ] Kıyaslar: BIST 100, mevduat (TCMB EVDS, EVDS_API_KEY), dolar,
+- [x] Kıyaslar: BIST 100, mevduat (TCMB EVDS, EVDS_API_KEY), dolar,
       gram altın (GC=F × USDTRY / 31.1035), rastgele seçim portföyü
       (aynı evren, seed kayıtlı)
 - [ ] Gümüş dinamik eşik: tatil boşluğunda gün sayısına göre, sabit %8

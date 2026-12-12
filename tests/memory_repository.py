@@ -40,6 +40,8 @@ class MemoryRepository:
         self.prices: dict[int, list[Candle]] = {}
         self.first_seen: dict[tuple[int, date], tuple[Decimal, Decimal]] = {}
         self.paper: list = []
+        self.settings: dict[str, str] = {}
+        self.rates: list[tuple[str, date, Decimal]] = []
         self.snapshots: list[tuple[int, date, Decimal]] = []
         self._next_paper = 1
         self.signals: list[Signal] = []
@@ -204,14 +206,21 @@ class MemoryRepository:
 
     def save_paper(self, state) -> int:
         for row in self.paper:
-            if row.book == "shadow" and row.signal_id == state.signal_id:
+            same_shadow = state.book == "shadow" and row.signal_id == state.signal_id
+            same_random = (
+                state.book != "shadow"
+                and row.book == state.book
+                and row.state.asset_id == state.asset_id
+                and row.state.signal_date == state.signal_date
+            )
+            if row.book == state.book and (same_shadow or same_random):
                 if row.state.status == "closed":
                     return row.position_id
                 row.state = state
                 return row.position_id
         position_id = self._next_paper
         self._next_paper += 1
-        self.paper.append(_PaperRow("shadow", state.signal_id, position_id, state))
+        self.paper.append(_PaperRow(state.book, state.signal_id, position_id, state))
         return position_id
 
     def save_paper_snapshot(self, position_id: int, day: date, close: Decimal) -> None:
@@ -219,6 +228,26 @@ class MemoryRepository:
             item for item in self.snapshots if not (item[0] == position_id and item[1] == day)
         ]
         self.snapshots.append((position_id, day, close))
+
+    def get_setting(self, key: str) -> str | None:
+        return self.settings.get(key)
+
+    def ensure_setting(self, key: str, value: str) -> str:
+        if key not in self.settings:
+            self.settings[key] = value
+        return self.settings[key]
+
+    def set_setting(self, key: str, value: str) -> None:
+        self.settings[key] = value
+
+    def mark_notice_once(self, key: str, day: str) -> bool:
+        if self.settings.get(key) == day:
+            return False
+        self.settings[key] = day
+        return True
+
+    def replace_rates(self, series: str, rows: list[tuple[date, Decimal]]) -> None:
+        self.rates = [(series, day, rate) for day, rate in rows]
 
     def get_by_symbol(self, symbol: str) -> Asset | None:
         return next((asset for asset in self.assets if asset.symbol == symbol), None)

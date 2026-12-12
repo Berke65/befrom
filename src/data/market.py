@@ -5,7 +5,13 @@ from __future__ import annotations
 import logging
 from decimal import Decimal
 
-from src.config import SILVER_FUTURES_SYMBOL, SILVER_SYMBOL, USDTRY_SYMBOL
+from src.config import (
+    GOLD_FUTURES_SYMBOL,
+    GOLD_SYMBOL,
+    SILVER_FUTURES_SYMBOL,
+    SILVER_SYMBOL,
+    USDTRY_SYMBOL,
+)
 from src.data.candles import closed_candles
 from src.data.commodities import silver_gram_candles
 from src.data.crypto import fetch_crypto_ohlcv
@@ -15,7 +21,13 @@ from src.validation.quality import QualityIssue
 
 logger = logging.getLogger(__name__)
 
-_SESSION_SYMBOLS = {SILVER_FUTURES_SYMBOL, USDTRY_SYMBOL, SILVER_SYMBOL}
+_SESSION_SYMBOLS = {
+    SILVER_FUTURES_SYMBOL,
+    GOLD_FUTURES_SYMBOL,
+    USDTRY_SYMBOL,
+    SILVER_SYMBOL,
+    GOLD_SYMBOL,
+}
 
 
 def _log_silver_window(silver_usd: list[Candle], usdtry: list[Candle]) -> None:
@@ -71,18 +83,26 @@ def collect_prices(
     yahoo_symbols: list[str] = []
     crypto_symbols: list[str] = []
     wants_silver = False
+    wants_gold = False
 
     for target in targets:
         if target.symbol == SILVER_SYMBOL:
             wants_silver = True
+            continue
+        if target.symbol == GOLD_SYMBOL:
+            wants_gold = True
             continue
         if target.asset_type == "crypto":
             crypto_symbols.append(target.symbol)
         else:
             yahoo_symbols.append(target.symbol)
 
+    if wants_silver or wants_gold:
+        yahoo_symbols.append(USDTRY_SYMBOL)
     if wants_silver:
-        yahoo_symbols.extend([SILVER_FUTURES_SYMBOL, USDTRY_SYMBOL])
+        yahoo_symbols.append(SILVER_FUTURES_SYMBOL)
+    if wants_gold:
+        yahoo_symbols.append(GOLD_FUTURES_SYMBOL)
 
     yahoo_symbols = list(dict.fromkeys(yahoo_symbols))
     crypto_symbols = list(dict.fromkeys(crypto_symbols))
@@ -114,6 +134,21 @@ def collect_prices(
                 errors.append(_error(SILVER_SYMBOL, "Gram gümüş serisi boş kaldı"))
         else:
             errors.append(_error(SILVER_SYMBOL, "SI=F veya USDTRY serisi eksik"))
+
+    if wants_gold:
+        gold_usd = result.get(GOLD_FUTURES_SYMBOL, [])
+        usdtry = result.get(USDTRY_SYMBOL, [])
+        if gold_usd and usdtry:
+            gold = closed_candles(
+                silver_gram_candles(gold_usd, usdtry),
+                asset_type="commodity",
+            )
+            if gold:
+                result[GOLD_SYMBOL] = gold
+            else:
+                errors.append(_error(GOLD_SYMBOL, "Gram altın serisi boş kaldı"))
+        else:
+            errors.append(_error(GOLD_SYMBOL, "GC=F veya USDTRY serisi eksik"))
 
     for symbol in crypto_symbols:
         try:

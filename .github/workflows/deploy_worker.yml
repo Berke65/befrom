@@ -75,6 +75,12 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: python -m src.portfolio.shadow_sync
 
+      - name: EVDS
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          EVDS_API_KEY: ${{ secrets.EVDS_API_KEY }}
+        run: python -m src.data.evds_sync
+
       - name: Mevcut sırlar
         uses: cloudflare/wrangler-action@v4
         with:

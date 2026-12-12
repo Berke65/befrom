@@ -12,8 +12,9 @@ from src.analysis.indicators import compute_indicators, frame_ready
 from src.analysis.scoring import cooldown_since, is_actionable, score_latest
 from src.config import COOLDOWN_DAYS, MIN_HISTORY_BARS, TIMEZONE, Settings, get_settings
 from src.data.candles import closed_candles
+from src.data.evds import refresh_deposit
 from src.data.market import collect_prices
-from src.data.seed import seed_assets, seed_rule_weights
+from src.data.seed import seed_assets, seed_rule_weights, seed_settings
 from src.data.types import PriceTarget
 from src.db.models import Asset, RunLog
 from src.db.repository import Repository, asset_type_value, utcnow
@@ -38,7 +39,8 @@ from src.notify.telegram import (
     send_outgoing,
 )
 from src.portfolio.budget import Allocation, BudgetCandidate, allocate, applied_stop
-from src.portfolio.shadow import sync_shadow
+from src.portfolio.random_book import Eligible, place_random
+from src.portfolio.shadow import sync_random, sync_shadow
 from src.validation.quality import QualityIssue, describe, inspect_candles
 
 logger = logging.getLogger(__name__)
@@ -167,6 +169,8 @@ def _scan(
     since = cooldown_since(today)
     weights_cache: dict[str, dict[str, Decimal]] = {}
     candidates: list[BudgetCandidate] = []
+    eligible: list[Eligible] = []
+    created: list[tuple[str, date]] = []
     scored: dict[str, tuple[Asset, object, date]] = {}
     failed_symbols = {item.get("symbol") for item in stats.errors}
 
@@ -199,6 +203,22 @@ def _scan(
                 stats.skipped_short.append(asset.symbol)
                 logger.warning("%s atlandı: göstergeler hazır değil", asset.symbol)
                 continue
+            last = frame.iloc[-1]
+            price = Decimal(str(last["close"]))
+            atr = Decimal(str(last["atr"]))
+            bar_day = _bar_date(last["date"])
+            if price > 0 and atr.is_finite() and atr >= 0:
+                eligible.append(
+                    Eligible(
+                        symbol=asset.symbol,
+                        asset_id=asset.id,
+                        asset_type=asset_type,
+                        signal_date=bar_day,
+                        price=price,
+                        atr=atr,
+                        source=candles[-1].source,
+                    )
+                )
             if asset_type not in weights_cache:
                 weights_cache[asset_type] = repo.get_weights(asset_type)
             result = score_latest(frame, weights_cache[asset_type])
@@ -208,9 +228,6 @@ def _scan(
             if repo.has_recent_signal(asset.id, since):
                 logger.info("%s atlandı: son %s günde sinyal var", asset.symbol, COOLDOWN_DAYS)
                 continue
-            last = frame.iloc[-1]
-            price = Decimal(str(last["close"]))
-            atr = Decimal(str(last["atr"]))
             candidates.append(
                 BudgetCandidate(
                     symbol=asset.symbol,
@@ -223,7 +240,7 @@ def _scan(
             scored[asset.symbol] = (
                 asset,
                 result,
-                _bar_date(last["date"]),
+                bar_day,
                 candles[-1].source,
             )
         except Exception as exc:
@@ -243,8 +260,11 @@ def _scan(
             continue
         if saved is None:
             continue
+        created.append((item.asset_type, scored[item.symbol][2]))
         stats.created += 1
         lines.append(saved)
+
+    place_random(repo, settings.budget_try, created, eligible)
 
     elapsed = max(0, round(time.monotonic() - started))
     inconsistent = [
@@ -589,6 +609,7 @@ def run(mode: str, *, slot: str | None = None, manual: bool = False) -> str:
             run_log = repo.start_run(mode)
             seed_assets(repo)
             seed_rule_weights(repo)
+            seed_settings(repo)
             now = datetime.now(TIMEZONE)
             defer_bist = bool(slot) and not manual and mode == "bist" and not is_final_attempt(slot, now)
             deferred = False
@@ -627,7 +648,11 @@ def run(mode: str, *, slot: str | None = None, manual: bool = False) -> str:
                 messages.extend(evaluated.outgoing)
                 logger.info("Tamamlanan ölçüm sayısı: %s", evaluated.created)
             if not deferred:
+                notice = refresh_deposit(repo, now.date())
+                if notice and repo.mark_notice_once("evds", now.date().isoformat()):
+                    messages.append(Outgoing(text=notice))
                 sync_shadow(repo, now.date())
+                sync_random(repo, now.date())
                 status = "partial" if errors else "success"
                 if claimed and slot:
                     repo.set_slot_status(slot, "done")

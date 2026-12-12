@@ -20,7 +20,7 @@ HORIZON_CALENDAR_DAYS = max(CRYPTO_HORIZONS)
 
 @dataclass(frozen=True)
 class PaperState:
-    signal_id: int
+    signal_id: int | None
     asset_id: int
     asset_type: str
     symbol: str
@@ -28,6 +28,7 @@ class PaperState:
     stop_price: Decimal
     signal_date: date
     status: str
+    book: str = "shadow"
     entry_date: date | None = None
     entry_price: Decimal | None = None
     exit_date: date | None = None
@@ -109,7 +110,9 @@ def mark_close(candles: list[Candle], today: date) -> Decimal | None:
 
 def sync_shadow(repo, today: date) -> list[PaperState]:
     """Her sinyal için bir gölge satırı. İkinci çağrı satır çoğaltmaz."""
-    existing = {row.signal_id: row for row in repo.list_paper("shadow")}
+    existing = {
+        row.signal_id: row for row in repo.list_paper("shadow") if row.signal_id is not None
+    }
     done: list[PaperState] = []
     for signal in repo.list_signals():
         asset_type = asset_type_value(signal.asset.asset_type)
@@ -119,6 +122,7 @@ def sync_shadow(repo, today: date) -> list[PaperState]:
             continue
         if current is None:
             current = PaperState(
+                book="shadow",
                 signal_id=signal.id,
                 asset_id=signal.asset_id,
                 asset_type=asset_type,
@@ -140,6 +144,23 @@ def sync_shadow(repo, today: date) -> list[PaperState]:
         position_id = repo.save_paper(updated)
         if updated.status == "open":
             mark = mark_close(repo.get_prices(signal.asset_id), today)
+            if mark is not None:
+                repo.save_paper_snapshot(position_id, today, mark)
+        done.append(updated)
+    return done
+
+
+def sync_random(repo, today: date) -> list[PaperState]:
+    """Rastgele pozisyonları gölge ile aynı yürüyüşten geçirir."""
+    done: list[PaperState] = []
+    for current in repo.list_paper("random"):
+        if current.status == "closed":
+            done.append(current)
+            continue
+        updated = advance(current, repo.get_prices(current.asset_id))
+        position_id = repo.save_paper(updated)
+        if updated.status == "open":
+            mark = mark_close(repo.get_prices(current.asset_id), today)
             if mark is not None:
                 repo.save_paper_snapshot(position_id, today, mark)
         done.append(updated)

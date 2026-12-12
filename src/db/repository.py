@@ -334,7 +334,8 @@ class Repository:
         for position, symbol, asset_type in self.session.execute(stmt).all():
             rows.append(
                 PaperState(
-                    signal_id=int(position.signal_id),
+                    book=position.book,
+                    signal_id=None if position.signal_id is None else int(position.signal_id),
                     asset_id=int(position.asset_id),
                     asset_type=asset_type_value(asset_type),
                     symbol=symbol,
@@ -352,17 +353,23 @@ class Repository:
         return rows
 
     def save_paper(self, state) -> int:
-        row = self.session.scalar(
-            select(PaperPosition).where(
+        if state.book == "shadow":
+            match = (
                 PaperPosition.book == "shadow",
                 PaperPosition.signal_id == state.signal_id,
             )
-        )
+        else:
+            match = (
+                PaperPosition.book == state.book,
+                PaperPosition.asset_id == state.asset_id,
+                PaperPosition.signal_date == state.signal_date,
+            )
+        row = self.session.scalar(select(PaperPosition).where(*match))
         if row is not None and row.status == "closed":
             return int(row.id)
         if row is None:
             row = PaperPosition(
-                book="shadow",
+                book=state.book,
                 signal_id=state.signal_id,
                 asset_id=state.asset_id,
                 status=state.status,
@@ -394,6 +401,55 @@ class Repository:
             set_={"close": stmt.excluded.close},
         )
         self.session.execute(stmt)
+
+    def get_setting(self, key: str) -> str | None:
+        from src.db.models import Setting
+
+        return self.session.scalar(select(Setting.value).where(Setting.key == key))
+
+    def ensure_setting(self, key: str, value: str) -> str:
+        from src.db.models import Setting
+
+        current = self.get_setting(key)
+        if current is not None:
+            return current
+        self.session.add(Setting(key=key, value=value))
+        self.session.flush()
+        return value
+
+    def set_setting(self, key: str, value: str) -> None:
+        from src.db.models import Setting
+
+        row = self.session.get(Setting, key)
+        if row is None:
+            self.session.add(Setting(key=key, value=value))
+        else:
+            row.value = value
+        self.session.flush()
+
+    def mark_notice_once(self, key: str, day: str) -> bool:
+        if self.get_setting(key) == day:
+            return False
+        self.set_setting(key, day)
+        return True
+
+    def replace_rates(self, series: str, rows: list[tuple[date, Decimal]]) -> None:
+        from src.db.models import BenchmarkRate
+
+        table = BenchmarkRate.__table__
+        if not rows:
+            return
+        values = [
+            {"series": series, "observed_on": day, "annual_rate": rate} for day, rate in rows
+        ]
+        for start in range(0, len(values), _PRICE_CHUNK):
+            chunk = values[start : start + _PRICE_CHUNK]
+            stmt = pg_insert(table).values(chunk)
+            stmt = stmt.on_conflict_do_update(
+                index_elements=["series", "observed_on"],
+                set_={"annual_rate": stmt.excluded.annual_rate},
+            )
+            self.session.execute(stmt)
 
     def list_signals(self) -> list[Signal]:
         stmt = (
