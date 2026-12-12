@@ -10,7 +10,14 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from src.analysis.indicators import compute_indicators, frame_ready
 from src.analysis.scoring import cooldown_since, is_actionable, score_latest
-from src.config import COOLDOWN_DAYS, MIN_HISTORY_BARS, TIMEZONE, Settings, get_settings
+from src.config import (
+    COOLDOWN_DAYS,
+    MAX_SIGNAL_COUNT,
+    MIN_HISTORY_BARS,
+    TIMEZONE,
+    Settings,
+    get_settings,
+)
 from src.data.candles import closed_candles
 from src.data.evds import refresh_deposit
 from src.data.market import collect_prices
@@ -38,7 +45,16 @@ from src.notify.telegram import (
     send_messages,
     send_outgoing,
 )
-from src.portfolio.budget import Allocation, BudgetCandidate, allocate, applied_stop
+from src.portfolio.budget import (
+    Allocation,
+    BudgetCandidate,
+    allocate,
+    applied_stop,
+    available_budget,
+    budget_notice,
+    concentrated_symbols,
+    max_ratio_for,
+)
 from src.portfolio.random_book import Eligible, place_random
 from src.portfolio.shadow import sync_random, sync_shadow
 from src.validation.quality import QualityIssue, describe, inspect_candles
@@ -249,7 +265,25 @@ def _scan(
 
     lines: list[SignalLine] = []
     unsaved: list[str] = []
-    for item in allocate(candidates, settings.budget_try):
+    holdings = repo.position_values()
+    blocked = concentrated_symbols(holdings)
+    ranked = sorted(
+        (item for item in candidates if item.symbol not in blocked),
+        key=lambda item: (-item.score, item.symbol),
+    )[:MAX_SIGNAL_COUNT]
+    funded: list[Allocation] = []
+    for asset_type in sorted({item.asset_type for item in ranked}):
+        group = [item for item in ranked if item.asset_type == asset_type]
+        class_budget = available_budget(settings.budget_try, asset_type, holdings)
+        funded.extend(
+            allocate(
+                group,
+                class_budget,
+                max_count=len(group),
+                max_ratio=max_ratio_for(settings.budget_try, class_budget),
+            )
+        )
+    for item in funded:
         if item.quantity <= 0 or item.spent_try <= 0:
             logger.info("%s için tam adet çıkmadı, sinyal yazılmadı", item.symbol)
             continue
@@ -264,13 +298,16 @@ def _scan(
         stats.created += 1
         lines.append(saved)
 
-    place_random(repo, settings.budget_try, created, eligible)
+    place_random(repo, settings.budget_try, created, eligible, holdings)
 
     elapsed = max(0, round(time.monotonic() - started))
     inconsistent = [
         display_name(symbol, asset_type)
         for symbol, asset_type in repo.portfolio_inconsistencies()
     ]
+    notice = ""
+    if repo.mark_notice_once("budget_split", "1"):
+        notice = "\n" + budget_notice(settings.budget_try)
     summary = build_scan_summary(
         title=title,
         when=now,
@@ -290,7 +327,7 @@ def _scan(
             elapsed_seconds=elapsed,
         ),
     )
-    stats.outgoing = [Outgoing(text=summary)]
+    stats.outgoing = [Outgoing(text=summary + notice)]
     for line in lines:
         stats.outgoing.append(
             Outgoing(

@@ -11,7 +11,15 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from src.portfolio.budget import BudgetCandidate, allocate, applied_stop
+from src.portfolio.budget import (
+    BudgetCandidate,
+    Holding,
+    allocate,
+    applied_stop,
+    available_budget,
+    concentrated_symbols,
+    max_ratio_for,
+)
 from src.portfolio.shadow import PaperState
 
 
@@ -39,18 +47,19 @@ def place_random(
     budget: Decimal,
     created: list[tuple[str, date]],
     eligible: list[Eligible],
+    holdings: list[Holding] | None = None,
 ) -> None:
     counts: dict[tuple[str, date], int] = {}
     for asset_type, day in created:
         counts[(asset_type, day)] = counts.get((asset_type, day), 0) + 1
     if not counts:
         return
+    held = holdings or []
     seed = repo.ensure_setting("random_seed", _fresh_seed())
     existing = {
         (row.asset_type, row.signal_date)
         for row in repo.list_paper("random")
     }
-    chosen: list[BudgetCandidate] = []
     meta: dict[str, Eligible] = {}
     for (asset_type, day), count in counts.items():
         if count <= 0 or (asset_type, day) in existing:
@@ -58,13 +67,17 @@ def place_random(
         pool = [
             item
             for item in eligible
-            if item.asset_type == asset_type and item.signal_date == day
+            if item.asset_type == asset_type
+            and item.signal_date == day
+            and item.symbol not in concentrated_symbols(held)
         ]
         ranked = rank_symbols(seed, day, asset_type, [item.symbol for item in pool])
         by_symbol = {item.symbol: item for item in pool}
+        class_budget = available_budget(budget, asset_type, held)
+        group: list[BudgetCandidate] = []
         for symbol in ranked[:count]:
             item = by_symbol[symbol]
-            chosen.append(
+            group.append(
                 BudgetCandidate(
                     symbol=item.symbol,
                     asset_type=item.asset_type,
@@ -73,23 +86,28 @@ def place_random(
                     atr=item.atr,
                 )
             )
-            meta[item.symbol] = item
-    for allocation in allocate(chosen, budget):
-        item = meta[allocation.symbol]
-        stop, _low_confidence = applied_stop(item.price, allocation.stop_price, item.source)
-        repo.save_paper(
-            PaperState(
-                book="random",
-                signal_id=None,
-                asset_id=item.asset_id,
-                asset_type=item.asset_type,
-                symbol=item.symbol,
-                quantity=allocation.quantity,
-                stop_price=stop,
-                signal_date=item.signal_date,
-                status="waiting_entry",
+            meta[symbol] = item
+        for allocation in allocate(
+            group,
+            class_budget,
+            max_count=count,
+            max_ratio=max_ratio_for(budget, class_budget),
+        ):
+            item = meta[allocation.symbol]
+            stop, _low_confidence = applied_stop(item.price, allocation.stop_price, item.source)
+            repo.save_paper(
+                PaperState(
+                    book="random",
+                    signal_id=None,
+                    asset_id=item.asset_id,
+                    asset_type=item.asset_type,
+                    symbol=item.symbol,
+                    quantity=allocation.quantity,
+                    stop_price=stop,
+                    signal_date=item.signal_date,
+                    status="waiting_entry",
+                )
             )
-        )
 
 
 def _fresh_seed() -> str:

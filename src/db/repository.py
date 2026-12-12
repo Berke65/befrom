@@ -284,6 +284,24 @@ class Repository:
         ).all()
         return [(row.symbol, row.asset_type) for row in rows]
 
+    def position_values(self) -> list:
+        from src.portfolio.budget import Holding
+
+        rows = self.session.execute(
+            text(
+                """
+                SELECT symbol, asset_type, market_value, portfolio_pct
+                FROM v_positions
+                """
+            )
+        ).all()
+        holdings = []
+        for symbol, asset_type, market_value, portfolio_pct in rows:
+            value = Decimal("0") if market_value is None else Decimal(market_value)
+            share = None if portfolio_pct is None else Decimal(portfolio_pct)
+            holdings.append(Holding(symbol, asset_type, value, share))
+        return holdings
+
     def held_quantity(self, asset_id: int) -> Decimal:
         value = self.session.execute(
             text("SELECT quantity FROM v_positions WHERE asset_id = :asset_id"),

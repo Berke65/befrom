@@ -12,6 +12,14 @@ from decimal import ROUND_DOWN, Decimal
 
 from src.config import ATR_STOP_MULTIPLIER, MAX_ALLOCATION_RATIO, MAX_SIGNAL_COUNT
 
+CLASS_SHARE = {
+    "stock": Decimal("0.60"),
+    "crypto": Decimal("0.25"),
+    "commodity": Decimal("0.15"),
+}
+POOL_CAP = Decimal("0.25")
+CONCENTRATION_PCT = Decimal("20")
+
 
 @dataclass(frozen=True)
 class BudgetCandidate:
@@ -75,6 +83,63 @@ def applied_stop(price: Decimal, atr_stop: Decimal, source: str) -> tuple[Decima
     if source == "coingecko":
         return price * Decimal("0.92"), True
     return atr_stop, False
+
+
+@dataclass(frozen=True)
+class Holding:
+    symbol: str
+    asset_type: str
+    market_value: Decimal
+    portfolio_pct: Decimal | None
+
+
+def sleeve_amounts(pool: Decimal) -> dict[str, Decimal]:
+    return {
+        asset_type: _money(pool * share) for asset_type, share in CLASS_SHARE.items()
+    }
+
+
+def available_budget(pool: Decimal, asset_type: str, holdings: list[Holding]) -> Decimal:
+    sleeve = sleeve_amounts(pool)[asset_type]
+    held = sum(
+        (item.market_value for item in holdings if item.asset_type == asset_type),
+        Decimal("0"),
+    )
+    room = sleeve - held
+    if room <= 0:
+        return Decimal("0")
+    return _money(room)
+
+
+def max_ratio_for(pool: Decimal, budget: Decimal) -> Decimal:
+    """Tavan havuzun %25'idir. Sınıf payı daha küçükse payın tamamı kullanılabilir."""
+    if budget <= 0:
+        return Decimal("0")
+    cap = pool * POOL_CAP
+    if budget <= cap:
+        return Decimal("1")
+    return cap / budget
+
+
+def concentrated_symbols(holdings: list[Holding]) -> set[str]:
+    return {
+        item.symbol
+        for item in holdings
+        if item.portfolio_pct is not None and item.portfolio_pct > CONCENTRATION_PCT
+    }
+
+
+def budget_notice(pool: Decimal) -> str:
+    amounts = sleeve_amounts(pool)
+    return (
+        "Bütçe artık sınıflara bölünüyor: "
+        f"hisse {_grouped(amounts['stock'])} / kripto {_grouped(amounts['crypto'])} / "
+        f"gümüş {_grouped(amounts['commodity'])} TL"
+    )
+
+
+def _grouped(value: Decimal) -> str:
+    return f"{int(value):,}".replace(",", ".")
 
 
 def allocate(

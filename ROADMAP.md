@@ -60,8 +60,8 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       (aynı evren, seed kayıtlı)
 - [x] Gümüş dinamik eşik: tatil boşluğunda gün sayısına göre, sabit %8
       yerine 20 günlük oynaklık
-- [ ] Bütçe varlık sınıflarına: hisse %60, kripto %25, gümüş %15
-- [ ] Portföy farkındalığı: payı %20'yi geçen varlığa yeni bütçe yok,
+- [x] Bütçe varlık sınıflarına: hisse %60, kripto %25, gümüş %15
+- [x] Portföy farkındalığı: payı %20'yi geçen varlığa yeni bütçe yok,
       yoğunlaşma uyarısı
 - [x] Yedek cron ön kontrolü: süre kontrolü pip'ten önce, slot kontrolü
       pip'ten hemen sonra, indirmeden önce

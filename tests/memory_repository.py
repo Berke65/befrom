@@ -175,6 +175,9 @@ class MemoryRepository:
     def portfolio_inconsistencies(self) -> list[tuple[str, str]]:
         return []
 
+    def position_values(self) -> list:
+        return []
+
     def held_quantity(self, asset_id: int) -> Decimal:
         quantity = Decimal("0")
         for trade in self.trades:

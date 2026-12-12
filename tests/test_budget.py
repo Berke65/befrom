@@ -2,7 +2,17 @@
 
 from decimal import Decimal
 
-from src.portfolio.budget import BudgetCandidate, allocate, allocation_ratios, applied_stop
+from src.portfolio.budget import (
+    BudgetCandidate,
+    Holding,
+    allocate,
+    allocation_ratios,
+    applied_stop,
+    available_budget,
+    budget_notice,
+    concentrated_symbols,
+    max_ratio_for,
+)
 
 
 def _candidate(symbol: str, score: str, price: str = "100", asset_type: str = "stock") -> BudgetCandidate:
@@ -74,3 +84,34 @@ def test_only_top_five_are_funded_and_ties_break_by_symbol() -> None:
     result = allocate(candidates, Decimal("10000"))
     assert [item.symbol for item in result] == ["A", "B", "C", "D", "E"]
     assert sum(item.spent_try for item in result) <= Decimal("10000")
+
+
+def test_an_empty_portfolio_uses_the_full_class_share() -> None:
+    pool = Decimal("13000")
+    assert available_budget(pool, "stock", []) == Decimal("7800.00")
+    assert available_budget(pool, "crypto", []) == Decimal("3250.00")
+    assert available_budget(pool, "commodity", []) == Decimal("1950.00")
+    assert "7.800" in budget_notice(pool)
+    assert "3.250" in budget_notice(pool)
+    assert "1.950" in budget_notice(pool)
+
+
+def test_one_name_cannot_exceed_a_quarter_of_the_pool() -> None:
+    pool = Decimal("13000")
+    sleeve = available_budget(pool, "stock", [])
+    result = allocate(
+        [_candidate("THYAO.IS", "9", "10")],
+        sleeve,
+        max_ratio=max_ratio_for(pool, sleeve),
+    )
+    assert result[0].spent_try <= Decimal("3250.00")
+    silver = available_budget(pool, "commodity", [])
+    assert max_ratio_for(pool, silver) == Decimal("1")
+
+
+def test_a_concentrated_holding_is_blocked_and_an_empty_book_is_not() -> None:
+    heavy = Holding("THYAO.IS", "stock", Decimal("4000"), Decimal("25"))
+    assert concentrated_symbols([heavy]) == {"THYAO.IS"}
+    assert concentrated_symbols([]) == set()
+    room = available_budget(Decimal("13000"), "stock", [heavy])
+    assert room == Decimal("3800.00")
