@@ -3,8 +3,9 @@
 from datetime import date, datetime
 from decimal import Decimal
 
+from src.config import TIMEZONE
 from src.data.types import Candle
-from src.validation.calendar import session_date
+from src.validation.calendar import add_sessions, session_date
 from src.validation.quality import describe, inspect_candles
 
 
@@ -108,3 +109,26 @@ def test_stock_bar_from_the_previous_session_is_stale_after_close() -> None:
         now=now,
     )
     assert issues[0].issue_type == "stale_date"
+
+
+def test_silver_holiday_gap_uses_volatility_instead_of_eight_percent() -> None:
+    day = date(2026, 6, 1)
+    price = Decimal("100")
+    candles = []
+    for step in range(22):
+        candles.append(_candle(day, format(price, "f")))
+        price *= Decimal("1.04") if step % 2 == 0 else Decimal("0.96")
+        day = add_sessions(day, 1)
+    last = candles[-1]
+    gap_day = add_sessions(last.date, 10)
+    candles.append(_candle(gap_day, format(last.close * Decimal("1.10"), "f")))
+    now = datetime(gap_day.year, gap_day.month, gap_day.day, 19, 0, tzinfo=TIMEZONE)
+    issues = inspect_candles(candles, asset_type="commodity", now=now)
+    assert [issue.issue_type for issue in issues if issue.issue_type == "suspicious_move"] == []
+    next_day = add_sessions(last.date, 1)
+    adjacent = inspect_candles(
+        [last, _candle(next_day, format(last.close * Decimal("1.10"), "f"))],
+        asset_type="commodity",
+        now=datetime(next_day.year, next_day.month, next_day.day, 19, 0, tzinfo=TIMEZONE),
+    )
+    assert any(issue.issue_type == "suspicious_move" for issue in adjacent)

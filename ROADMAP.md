@@ -58,7 +58,7 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 - [x] Kıyaslar: BIST 100, mevduat (TCMB EVDS, EVDS_API_KEY), dolar,
       gram altın (GC=F × USDTRY / 31.1035), rastgele seçim portföyü
       (aynı evren, seed kayıtlı)
-- [ ] Gümüş dinamik eşik: tatil boşluğunda gün sayısına göre, sabit %8
+- [x] Gümüş dinamik eşik: tatil boşluğunda gün sayısına göre, sabit %8
       yerine 20 günlük oynaklık
 - [ ] Bütçe varlık sınıflarına: hisse %60, kripto %25, gümüş %15
 - [ ] Portföy farkındalığı: payı %20'yi geçen varlığa yeni bütçe yok,

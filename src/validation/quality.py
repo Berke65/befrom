@@ -36,6 +36,33 @@ def _jump_limit(asset_type: str) -> Decimal:
     return STOCK_JUMP_LIMIT
 
 
+def silver_jump_limit(candles: list[Candle], index: int) -> Decimal:
+    """Ardışık seansta sınır %8'dir. Tatil boşluğunda 20 günlük oynaklık gün sayısıyla büyür."""
+    previous = candles[index - 1]
+    current = candles[index]
+    if current.date <= add_sessions(previous.date, 1):
+        return SILVER_JUMP_LIMIT
+    gap_days = Decimal((current.date - previous.date).days)
+    volatility = _return_stdev(candles[:index])
+    if volatility is None or gap_days <= 0:
+        return SILVER_JUMP_LIMIT
+    return volatility * gap_days.sqrt()
+
+
+def _return_stdev(candles: list[Candle]) -> Decimal | None:
+    window = candles[-21:]
+    returns: list[Decimal] = []
+    for left, right in zip(window, window[1:], strict=False):
+        if left.close <= 0 or right.close <= 0:
+            continue
+        returns.append(right.close / left.close - 1)
+    if len(returns) < 2:
+        return None
+    mean = sum(returns, Decimal(0)) / Decimal(len(returns))
+    variance = sum((item - mean) ** 2 for item in returns) / Decimal(len(returns) - 1)
+    return variance.sqrt()
+
+
 def exclusion_until(issue_date: date, asset_type: str) -> date:
     """Şüpheli gün ve sonraki 5 işlem günü. Kripto için 5 takvim günü."""
     if asset_type == "crypto":
@@ -116,11 +143,14 @@ def inspect_candles(
         )
 
     limit = _jump_limit(asset_type)
-    for previous, current in zip(candles, candles[1:], strict=False):
+    for index, (previous, current) in enumerate(zip(candles, candles[1:], strict=False), start=1):
+        pair_limit = limit
+        if asset_type == "commodity":
+            pair_limit = silver_jump_limit(candles, index)
         if previous.close <= 0 or current.close <= 0 or previous.close.is_nan() or current.close.is_nan():
             continue
         change = abs(current.close / previous.close - 1)
-        if change <= limit:
+        if change <= pair_limit:
             continue
         until = exclusion_until(current.date, asset_type)
         if until < today:
@@ -133,7 +163,7 @@ def inspect_candles(
             previous.close,
             current.close,
             format(change_pct, "f"),
-            format(limit * Decimal("100"), "f"),
+            format(pair_limit * Decimal("100"), "f"),
         )
         issues.append(
             QualityIssue(
