@@ -52,7 +52,7 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 - [ ] Neon tablolarını gözle kontrol
 
 ## Faz 2B 1. tur: gölge, kıyas, gümüş eşiği, bütçe
-- [ ] Gölge portföy: her sinyal karardan bağımsız, sonraki mumun açılışıyla
+- [x] Gölge portföy: her sinyal karardan bağımsız, sonraki mumun açılışıyla
       sanal pozisyon; stop kırılınca veya en uzun vadede kapanır (hisse/gümüş
       20 işlem günü, kripto 30 gün); günlük snapshot
 - [ ] Kıyaslar: BIST 100, mevduat (TCMB EVDS, EVDS_API_KEY), dolar,

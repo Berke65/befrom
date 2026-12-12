@@ -80,6 +80,8 @@ class PriceHistory(Base):
     low: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=False)
     close: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=False)
     volume: Mapped[Decimal] = mapped_column(Numeric(24, 4), nullable=False)
+    first_seen_close: Mapped[Decimal | None] = mapped_column(Numeric(20, 8))
+    first_seen_volume: Mapped[Decimal | None] = mapped_column(Numeric(24, 4))
     source: Mapped[str | None] = mapped_column(String(16))
 
     asset: Mapped[Asset] = relationship(back_populates="prices")
@@ -148,6 +150,52 @@ class SignalOutcome(Base):
     is_success: Mapped[bool] = mapped_column(Boolean, nullable=False)
 
     signal: Mapped[Signal] = relationship(back_populates="outcomes")
+
+
+class PaperPosition(Base):
+    """Karardan bağımsız sanal pozisyon. shadow sistem sinyali, random kıyas seçimidir."""
+
+    __tablename__ = "paper_positions"
+    __table_args__ = (
+        CheckConstraint(
+            "book IN ('shadow', 'random')",
+            name="ck_paper_positions_book",
+        ),
+        CheckConstraint(
+            "status IN ('waiting_entry', 'open', 'closed')",
+            name="ck_paper_positions_status",
+        ),
+        CheckConstraint(
+            "exit_reason IS NULL OR exit_reason IN ('gap', 'stop', 'horizon')",
+            name="ck_paper_positions_exit_reason",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    book: Mapped[str] = mapped_column(String(16), nullable=False)
+    signal_id: Mapped[int | None] = mapped_column(ForeignKey("signals.id"))
+    asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id"), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    quantity: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=False)
+    stop_price: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=False)
+    signal_date: Mapped[date] = mapped_column(Date, nullable=False)
+    entry_date: Mapped[date | None] = mapped_column(Date)
+    entry_price: Mapped[Decimal | None] = mapped_column(Numeric(20, 8))
+    exit_date: Mapped[date | None] = mapped_column(Date)
+    exit_price: Mapped[Decimal | None] = mapped_column(Numeric(20, 8))
+    exit_reason: Mapped[str | None] = mapped_column(String(16))
+
+
+class PaperSnapshot(Base):
+    """Açık sanal pozisyonun gün sonu kapanışı."""
+
+    __tablename__ = "paper_snapshots"
+
+    position_id: Mapped[int] = mapped_column(
+        ForeignKey("paper_positions.id", ondelete="CASCADE"), primary_key=True
+    )
+    snapshot_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    close: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=False)
 
 
 class RunLog(Base):

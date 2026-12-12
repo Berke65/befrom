@@ -8,6 +8,9 @@ from decimal import Decimal
 
 import pytest
 from sqlalchemy import create_engine, text
+from sqlalchemy.orm import Session
+from src.data.types import Candle
+from src.db.repository import Repository
 
 pytestmark = pytest.mark.skipif(
     not os.getenv("TEST_DATABASE_URL"),
@@ -37,6 +40,8 @@ def db(engine):
             text(
                 """
                 TRUNCATE TABLE
+                    paper_snapshots,
+                    paper_positions,
                     signal_decisions,
                     transactions,
                     chat_state,
@@ -392,6 +397,56 @@ def test_a_finished_slot_is_not_taken_again(db) -> None:
     session.commit()
     assert repo.claim_slot(slot) is True
     session.close()
+
+
+def test_first_seen_price_is_kept_when_the_candle_is_updated(db) -> None:
+    with db.begin() as conn:
+        asset_id = _asset(conn, "FSEN.IS")
+    day = date(2026, 12, 7)
+    session = Session(db)
+    repo = Repository(session)
+    repo.upsert_prices(
+        asset_id,
+        [
+            Candle(
+                date=day,
+                open=Decimal("10"),
+                high=Decimal("12"),
+                low=Decimal("9"),
+                close=Decimal("11"),
+                volume=Decimal("100"),
+            )
+        ],
+    )
+    session.commit()
+    repo.upsert_prices(
+        asset_id,
+        [
+            Candle(
+                date=day,
+                open=Decimal("10"),
+                high=Decimal("15"),
+                low=Decimal("8"),
+                close=Decimal("14"),
+                volume=Decimal("250"),
+            )
+        ],
+    )
+    session.commit()
+    row = session.execute(
+        text(
+            """
+            SELECT first_seen_close, first_seen_volume, close
+            FROM price_history
+            WHERE asset_id = :asset_id
+            """
+        ),
+        {"asset_id": asset_id},
+    ).one()
+    session.close()
+    assert Decimal(row.first_seen_close) == Decimal("11")
+    assert Decimal(row.first_seen_volume) == Decimal("100")
+    assert Decimal(row.close) == Decimal("14")
 
 
 def _signal(conn, asset_id: int) -> int:

@@ -12,6 +12,14 @@ from src.db.repository import asset_type_value
 from src.portfolio.guards import assert_sell_fits
 
 
+class _PaperRow:
+    def __init__(self, book: str, signal_id: int, position_id: int, state) -> None:
+        self.book = book
+        self.signal_id = signal_id
+        self.position_id = position_id
+        self.state = state
+
+
 class _Nested:
     def __enter__(self) -> _Nested:
         return self
@@ -30,6 +38,10 @@ class MemoryRepository:
         self.session = _Session()
         self.assets: list[Asset] = []
         self.prices: dict[int, list[Candle]] = {}
+        self.first_seen: dict[tuple[int, date], tuple[Decimal, Decimal]] = {}
+        self.paper: list = []
+        self.snapshots: list[tuple[int, date, Decimal]] = []
+        self._next_paper = 1
         self.signals: list[Signal] = []
         self.decisions: list[SignalDecision] = []
         self.trades: list[dict] = []
@@ -76,6 +88,9 @@ class MemoryRepository:
     def upsert_prices(self, asset_id: int, candles: list[Candle]) -> None:
         existing = {candle.date: candle for candle in self.prices.get(asset_id, [])}
         for candle in candles:
+            key = (asset_id, candle.date)
+            if key not in self.first_seen:
+                self.first_seen[key] = (candle.close, candle.volume)
             existing[candle.date] = candle
         self.prices[asset_id] = [existing[day] for day in sorted(existing)]
 
@@ -183,6 +198,27 @@ class MemoryRepository:
 
     def list_signals(self) -> list[Signal]:
         return list(self.signals)
+
+    def list_paper(self, book: str) -> list:
+        return [row.state for row in self.paper if row.book == book]
+
+    def save_paper(self, state) -> int:
+        for row in self.paper:
+            if row.book == "shadow" and row.signal_id == state.signal_id:
+                if row.state.status == "closed":
+                    return row.position_id
+                row.state = state
+                return row.position_id
+        position_id = self._next_paper
+        self._next_paper += 1
+        self.paper.append(_PaperRow("shadow", state.signal_id, position_id, state))
+        return position_id
+
+    def save_paper_snapshot(self, position_id: int, day: date, close: Decimal) -> None:
+        self.snapshots = [
+            item for item in self.snapshots if not (item[0] == position_id and item[1] == day)
+        ]
+        self.snapshots.append((position_id, day, close))
 
     def get_by_symbol(self, symbol: str) -> Asset | None:
         return next((asset for asset in self.assets if asset.symbol == symbol), None)

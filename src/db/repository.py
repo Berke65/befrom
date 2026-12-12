@@ -14,6 +14,8 @@ from src.db.models import (
     Asset,
     AssetType,
     DataQualityIssue,
+    PaperPosition,
+    PaperSnapshot,
     PriceHistory,
     RuleWeight,
     RunLog,
@@ -138,6 +140,8 @@ class Repository:
                     "low": candle.low,
                     "close": candle.close,
                     "volume": candle.volume,
+                    "first_seen_close": candle.close,
+                    "first_seen_volume": candle.volume,
                     "source": candle.source or None,
                 }
                 for candle in chunk
@@ -316,6 +320,80 @@ class Repository:
         self.session.add(row)
         self.session.flush()
         return int(row.id)
+
+    def list_paper(self, book: str) -> list:
+        from src.portfolio.shadow import PaperState
+
+        stmt = (
+            select(PaperPosition, Asset.symbol, Asset.asset_type)
+            .join(Asset, Asset.id == PaperPosition.asset_id)
+            .where(PaperPosition.book == book)
+            .order_by(PaperPosition.signal_date, PaperPosition.id)
+        )
+        rows = []
+        for position, symbol, asset_type in self.session.execute(stmt).all():
+            rows.append(
+                PaperState(
+                    signal_id=int(position.signal_id),
+                    asset_id=int(position.asset_id),
+                    asset_type=asset_type_value(asset_type),
+                    symbol=symbol,
+                    quantity=Decimal(position.quantity),
+                    stop_price=Decimal(position.stop_price),
+                    signal_date=position.signal_date,
+                    status=position.status,
+                    entry_date=position.entry_date,
+                    entry_price=None if position.entry_price is None else Decimal(position.entry_price),
+                    exit_date=position.exit_date,
+                    exit_price=None if position.exit_price is None else Decimal(position.exit_price),
+                    exit_reason=position.exit_reason,
+                )
+            )
+        return rows
+
+    def save_paper(self, state) -> int:
+        row = self.session.scalar(
+            select(PaperPosition).where(
+                PaperPosition.book == "shadow",
+                PaperPosition.signal_id == state.signal_id,
+            )
+        )
+        if row is not None and row.status == "closed":
+            return int(row.id)
+        if row is None:
+            row = PaperPosition(
+                book="shadow",
+                signal_id=state.signal_id,
+                asset_id=state.asset_id,
+                status=state.status,
+                quantity=state.quantity,
+                stop_price=state.stop_price,
+                signal_date=state.signal_date,
+            )
+            self.session.add(row)
+        row.status = state.status
+        row.quantity = state.quantity
+        row.stop_price = state.stop_price
+        row.entry_date = state.entry_date
+        row.entry_price = state.entry_price
+        row.exit_date = state.exit_date
+        row.exit_price = state.exit_price
+        row.exit_reason = state.exit_reason
+        self.session.flush()
+        return int(row.id)
+
+    def save_paper_snapshot(self, position_id: int, day: date, close: Decimal) -> None:
+        table = PaperSnapshot.__table__
+        stmt = pg_insert(table).values(
+            position_id=position_id,
+            snapshot_date=day,
+            close=close,
+        )
+        stmt = stmt.on_conflict_do_update(
+            index_elements=["position_id", "snapshot_date"],
+            set_={"close": stmt.excluded.close},
+        )
+        self.session.execute(stmt)
 
     def list_signals(self) -> list[Signal]:
         stmt = (

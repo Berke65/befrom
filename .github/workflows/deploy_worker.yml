@@ -70,6 +70,11 @@ jobs:
                   print(f"{name} {'var' if found else 'yok'}")
           PY
 
+      - name: Gölge portföy
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: python -m src.portfolio.shadow_sync
+
       - name: Mevcut sırlar
         uses: cloudflare/wrangler-action@v4
         with:

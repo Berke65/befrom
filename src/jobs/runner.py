@@ -38,6 +38,7 @@ from src.notify.telegram import (
     send_outgoing,
 )
 from src.portfolio.budget import Allocation, BudgetCandidate, allocate, applied_stop
+from src.portfolio.shadow import sync_shadow
 from src.validation.quality import QualityIssue, describe, inspect_candles
 
 logger = logging.getLogger(__name__)
@@ -626,6 +627,7 @@ def run(mode: str, *, slot: str | None = None, manual: bool = False) -> str:
                 messages.extend(evaluated.outgoing)
                 logger.info("Tamamlanan ölçüm sayısı: %s", evaluated.created)
             if not deferred:
+                sync_shadow(repo, now.date())
                 status = "partial" if errors else "success"
                 if claimed and slot:
                     repo.set_slot_status(slot, "done")
