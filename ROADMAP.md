@@ -3,6 +3,15 @@
 Kişisel, orta vadeli (1-4 hafta) yatırım fırsatı tarayıcısı. İlk 4-8 hafta
 gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 
+## Sıradaki adımlar (15.12.2026 itibarıyla)
+1. Faz 2A düzeltmesi (3 dilim) ve uçtan uca Telegram testi
+2. Faz 2B 1. tur düzeltmeleri
+3. Faz 2C yedekleme (2. turun migration'larından ÖNCE)
+4. Faz 2B 2. tur (takip bloğu, portföy kâr/zarar, kaçırdıklarım, detay,
+   stop, haftalık karne); ~21.12 mum karşılaştırması
+5. İzleme sürer; Faz 3 geriye dönük test; 4-8 hafta sonunda gerçek para kararı
+6. 06.03.2027'den önce WORKER_GITHUB_TOKEN yenileme
+
 ## Faz 1: Tarama, kayıt, sonuç ölçme ✅
 - [x] BIST 100 + gram gümüş + 10 kripto günlük mum taraması
 - [x] Puanlama, bütçe dağıtımı, Telegram özeti
@@ -34,8 +43,8 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       +30/+400 gün kaydırmalı koşu (saatli bomba yakalayıcı), 14154b4
 - [x] Yedek cron, son deneme saati geçmiş slotu çalıştırmaz, ping atmaz
 - [x] Worker tetiklemesi zamanında (07-09.12)
-- [ ] Testsiz canlı iş yeşil
-- [ ] healthchecks cron moduna geçti (Europe/Istanbul):
+- [x] Testsiz canlı iş yeşil (12-15.12 tüm slotlar zamanında ve yeşil)
+- [x] healthchecks cron moduna geçti (Europe/Istanbul, 15.12):
       bist 30 18 * * 1-5 / 3 sa, crypto 0 9,21 * * * / 90 dk,
       evaluate 0 19 * * * / 90 dk
 
@@ -47,6 +56,11 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 - [x] Expired sinyalde 7 gün "Aslında karar verdim"
 - [x] Alt menü: Portföyüm | Kaçırdıklarım | Karne | İşlem ekle
 - [x] Ortalama maliyet (komisyon dahil), fazla satış reddi, tutarsızlık uyarısı
+- [ ] Düzeltme (15.12'de bulundu): işlem onayında SQL tip hatası
+      (insertTrade $2; nakit/alış/satış hepsi düşüyordu), Almadım sonrası
+      Kararı değiştir, sayı yazımı kuralı (nokta binlik, virgül ondalık,
+      belirsizde sor), Worker sorgularının CI'da gerçek Postgres'te PREPARE
+      testi, hata koduyla görünür hata kaydı; 3 dilim, migration yok
 - [ ] Uçtan uca Telegram testi (nakit ekle, karar, kararı değiştir,
       fazla satış, Kaçırdıklarım, Karne; butonlar 1-2 sn)
 - [ ] Neon tablolarını gözle kontrol
@@ -68,26 +82,58 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 - [x] Testlerde dış ağ engeli, test bağımlılıkları canlı kurulumdan ayrı
 - [ ] İnceleme: 18:30 BIST mumu ile kesinleşmiş Yahoo mumu kapanış/hacim
       karşılaştırması; sonuçsuz, ilk yazım üzerine yazılmış; ilk görülen
-      kapanış/hacim sütunu gölge portföy dilimine eklendi, 1 hafta sonra
-      karşılaştırılacak
+      kapanış/hacim sütunu gölge portföy dilimine eklendi, ~21.12'de
+      karşılaştırılacak (volume_spike etkileniyor mu)
 
-## Faz 2B 2. tur: kaçırdıklarım, stop, karne
-- [ ] Kaçırdıklarım: "alsaydın +X TL (%Y)", stop olur muydu, toplam
-- [ ] Sinyal detayı: giriş, bugün, en yüksek/en düşük, stop durumu, kıyaslar
-- [ ] Stop uyarıları butonlu: [Sattım] [Tutuyorum]
-- [ ] Haftalık karne (pazar 20:00): tutma oranı, ortalama getiri, kıyaslar,
-      en iyi/en kötü, kural bazında başarı, senin seçimlerin vs sistem,
-      50 sonuç altında güvenilmezlik uyarısı
+### 1. tur düzeltmeleri (2. turdan önce)
+- [ ] Gümüş eşiği: boşlukta sınır = max(%8, std × √gün); şu an %8'in
+      altına düşebiliyor (27.11.2026'da %4,96) + test
+- [ ] EVDS teşhisi: loga HTTP durum kodu, seri adı, frekans, satır sayısı
+      (anahtar asla loglanmaz); "veri_yok" nedenini bul ve düzelt
+- [ ] AHGAZ gölge girişi: 04.12 açılışı 03.12 kapanışıyla (46,24) aynı;
+      tesadüf mü, kod kapanışı mı alıyor
+- [ ] Stopaj %17,5 ve kaynakları (CB Kararı 10041, 11444) resmi metinden teyit
+- [ ] 10-11.12 eksik BIST mumları dolduruldu mu; ALARK/BRSAN gölge girişi
+      10.12 açılışıyla doldu mu (dolmadıysa düzelt)
 
-## Faz 2C: Güvenlik ağı
+## Faz 2C: Güvenlik ağı (2. turdan önce)
 - [ ] Haftalık pg_dump, BACKUP_PASSPHRASE ile gpg şifreli, Actions
-      artifact 90 gün, Neon sürümüyle uyumlu pg_dump
+      artifact 90 gün, Neon sürümüyle uyumlu pg_dump, Worker takvimine eklenir
+- [ ] Geri yükleme bir kez denenir (yedeği açılamayan yedek yok sayılır)
+
+## Faz 2B 2. tur: takip, kaçırdıklarım, stop, karne
+- [ ] Takip bloğu: her tarama mesajının altında (BIST taramasında hisse ve
+      gümüş, kripto taramasında kripto) gölgede açık olan her sinyal için:
+      sembol, öneri tarihi, önerilen fiyat, giriş (ertesi mum açılışı), son
+      kapanış ve tarihi, değişim %, önerilen lotla "alsaydın ±X TL", kararın
+      (aldın / almadın / karar yok), stopa uzaklık %. Aldıysan satır gerçek
+      portföydeki adet ve maliyetinle kâr/zararı da gösterir. En fazla 10
+      satır (en yeni önce), fazlası "ve N sinyal daha"; Telegram 4096
+      karakter sınırında bölünür. Hesap gölgeyle aynı kural, ayrı hesap yok.
+- [ ] Takibi biten sinyal: stop veya vade dolunca bir kez sonuç satırı
+      ("ALARK takibi bitti: stop, 14 günde -%5,2, alsaydın -167 TL")
+- [ ] Portföyüm: her pozisyonda son kapanışla güncel değer, gerçekleşmemiş
+      kâr/zarar TL ve %, toplam portföy değeri ve nakit; fiyatın tarihi yazılır
+      (anlık değil, günlük kapanış)
+- [ ] Kaçırdıklarım: "alsaydın +X TL (%Y)", stop olur muydu, toplam
+      (giriş = sonraki mumun açılışı, stop low ile ve gap kuralıyla)
+- [ ] Sinyal detayı: giriş, bugün, en yüksek/en düşük, stop durumu, kıyaslar
+- [ ] Stop uyarıları butonlu, yalnız gerçekten tutulan pozisyonlar için:
+      [Sattım] gerçek pozisyonu kapatır (gölgeye dokunmaz), fiyat/lot sorar;
+      [Tutuyorum] o günün uyarısını kapatır; aynı uyarı günde bir kez
+- [ ] Haftalık karne (pazar 20:00, son 21:00; yedek cron 0 17 * * 0 UTC;
+      healthchecks report check cron 0 20 * * 0 Europe/Istanbul grace 90 dk,
+      HC_PING_REPORT): tutma oranı, ortalama getiri, kıyaslar, en iyi/en kötü,
+      kural bazında başarı, senin seçimlerin vs sistem, 50 sonuç altında
+      güvenilmezlik uyarısı
+- [ ] View değişiklikleri geriye uyumlu: önce sütun ekle, Worker okur, eski
+      sütun sonraki dilimde silinir; migration ve Worker aynı commit
 
 ## Faz 3: Öğrenme
+- [ ] Geriye dönük test (backtesting.py / vectorbt), komisyon dahil,
+      eğitim/test ayrımı, hayatta kalan yanılgısı notu (2B bitince öne alınabilir)
 - [ ] Tüm sinyallerin sonuçlarıyla kural ağırlıkları (kullanıcı kararları
       etkilemez), 50-100 sonuç olmadan değişmez
-- [ ] Geriye dönük test (backtesting.py / vectorbt), komisyon dahil,
-      eğitim/test ayrımı, hayatta kalan yanılgısı notu
 - [ ] Sonra: kullanıcı tercihlerinden öğrenme
 - [ ] İleride: scikit-learn / LightGBM
 
@@ -95,22 +141,29 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 - [ ] Telegram Mini App (Cloudflare, ücretsiz), Streamlit yerine
 
 ## Teknik notlar
-- Worker tetik anahtarı GitHub'da WORKER_GITHUB_TOKEN; deploy bunu Worker'a
-  GITHUB_DISPATCH_TOKEN olarak yükler, değer loga yazılmaz. Yenileme (90
-  günde bir): GitHub secret'ını güncelle, deploy_worker işini elle çalıştır.
-  401/403'te Worker günde bir Telegram uyarısı atar.
+- Worker tetik anahtarı GitHub'da WORKER_GITHUB_TOKEN (06.03.2027'de dolar);
+  deploy bunu Worker'a GITHUB_DISPATCH_TOKEN olarak yükler, değer loga
+  yazılmaz. Yenileme: GitHub secret'ını güncelle, deploy_worker işini elle
+  çalıştır. 401/403'te Worker günde bir Telegram uyarısı atar.
 - Migration'lar geriye uyumlu yazılır (önce ekle, sonra kullan, sonra sil).
   Migration'ı yalnız deploy workflow'u uygular.
+- Worker SQL sorguları CI'da gerçek Postgres'e PREPARE edilerek test edilir;
+  aynı parametre farklı tiplerde kullanılmaz, gerekirse açık cast.
 - Slot, planlanan andan hesaplanır, çalışmanın başladığı andan değil.
 - Testler gerçek saate ve canlı veriye bağlı olamaz; saat parametreyle verilir.
+- Gölge, kaçırılan ve takip getirisinde giriş = sinyal mumundan sonraki
+  mumun açılışı (BIST 18:10'da kapanır, sinyal 18:31'de gelir).
 - Yahoo BIST günlük mumu akşam anlık fiyattan oluşur, kesinleşmiş hali ertesi gün geç gelir.
 - GitHub yedek cron'u 13 saate kadar gecikebilir; geç gelen cron önceki slotu hesaplar.
 - GitHub runner'ları ABD'de: konum kısıtlı API'leri Actions'ta test et.
 - BtcTurk'te BNB çifti yok; BNB her zaman CoinGecko ile kıyaslanır.
 - pandas-ta 0.4.71b0'a sabit (beta); sorun çıkarsa göstergeleri kendi koda taşı.
 - Private repo: ayda 2.000 Actions dakikası, kullanımı izle.
+- Cloudflare free planda cron tavanı 5; tek */15 cron, yeni işler Worker takvimine.
+- Günde bir kez sınırlı uyarılar aynı gündeki yeni hataları gizler;
+  şüphede Cloudflare Logs'a bak.
 - GitGuardian repoyu izliyor, açık kalsın.
 - Çalışma düzeni: plan → kontrol → onay → dilim dilim commit, her dilimde
-  push + CI yeşil.
+  push + CI yeşil. Sormadan geçici workflow veya tek seferlik canlı iş yok.
 - İleride (gelir olursa): küçük VPS, KAP/haber analizi için AI API,
   lisanslı anlık BIST verisi.
