@@ -12,8 +12,16 @@ from pathlib import Path
 import pytest
 from sqlalchemy import create_engine, text
 
+
+def _in_ci() -> bool:
+    return (
+        os.getenv("CI", "").lower() == "true"
+        or os.getenv("GITHUB_ACTIONS", "").lower() == "true"
+    )
+
+
 pytestmark = pytest.mark.skipif(
-    not os.getenv("TEST_DATABASE_URL"),
+    not os.getenv("TEST_DATABASE_URL") and not _in_ci(),
     reason="TEST_DATABASE_URL yok",
 )
 
@@ -21,7 +29,10 @@ WORKER_DIR = Path(__file__).resolve().parents[1] / "worker"
 
 
 def _sqlalchemy_url() -> str:
-    return os.environ["TEST_DATABASE_URL"]
+    url = os.getenv("TEST_DATABASE_URL", "").strip()
+    if not url:
+        raise RuntimeError("CI ortamında TEST_DATABASE_URL tanımlı değil")
+    return url
 
 
 def _psycopg_url() -> str:
@@ -169,8 +180,8 @@ def test_insert_trade_all_variants_execute_on_postgres(clean_db) -> None:
         dup = conn.execute(*_convert_placeholders(deposit_q["text"], deposit_q["values"])).fetchone()
         assert dup == (False, False, None)
 
-        cash = conn.execute("SELECT cash FROM v_cash").scalar_one()
-        qty = conn.execute("SELECT quantity FROM v_positions WHERE asset_id = %s", (asset_id,)).scalar_one()
+        cash = conn.execute("SELECT cash FROM v_cash").fetchone()[0]
+        qty = conn.execute("SELECT quantity FROM v_positions WHERE asset_id = %s", (asset_id,)).fetchone()[0]
         assert Decimal(cash) == Decimal("13000") - Decimal("1000") - Decimal("31") * Decimal("103.80") + Decimal("10") * Decimal("110")
         assert Decimal(qty) == Decimal("21")
 
