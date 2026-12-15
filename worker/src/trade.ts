@@ -128,7 +128,7 @@ export async function tryTradeText(
   chat: number,
   ctx: HandlerContext,
 ): Promise<boolean> {
-  const current = await readChat(ctx.db, chat);
+  const current = await readChat(ctx.db, chat, ctx.now);
   if (!current || !isTradeState(current.state)) return false;
   const payload = current.payload;
   if (current.state === "manual_symbol") {
@@ -241,7 +241,7 @@ async function onManualCode(
   ctx: HandlerContext,
 ): Promise<void> {
   if (code === "y") {
-    const current = await readChat(ctx.db, chat);
+    const current = await readChat(ctx.db, chat, ctx.now);
     if (!current || current.state !== "manual_cash") {
       await ctx.telegram("sendMessage", { chat_id: chat, text: "Açık bir işlem yok." });
       return;
@@ -370,7 +370,7 @@ async function onTypedDate(
 }
 
 async function onToday(updateId: number, chat: number, ctx: HandlerContext): Promise<void> {
-  const current = await readChat(ctx.db, chat);
+  const current = await readChat(ctx.db, chat, ctx.now);
   if (!current || current.state !== "manual_date") {
     await ctx.telegram("sendMessage", { chat_id: chat, text: "Açık bir işlem yok." });
     return;
@@ -390,7 +390,7 @@ async function onTradeConfirm(
   chat: number,
   ctx: HandlerContext,
 ): Promise<void> {
-  const current = await readChat(ctx.db, chat);
+  const current = await readChat(ctx.db, chat, ctx.now);
   const ready = current !== null && (current.state === "manual_summary" || current.state === "sell_summary");
   if (!current || !ready || !yes) {
     if (yes) {
@@ -529,10 +529,11 @@ async function cashValue(db: Database): Promise<string | null> {
 async function readChat(
   db: Database,
   chatId: number,
+  now: Date,
 ): Promise<{ state: string; payload: TradePayload } | null> {
   const [row] = await db.query(CHAT_STATE_SQL, [chatId]);
   if (!row) return null;
-  if (new Date(String(row.expires_at)).getTime() <= Date.now()) return null;
+  if (new Date(String(row.expires_at)).getTime() <= now.getTime()) return null;
   const payload = typeof row.payload === "string" ? JSON.parse(row.payload) : row.payload;
   return { state: String(row.state), payload: payload as TradePayload };
 }

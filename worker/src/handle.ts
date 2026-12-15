@@ -8,6 +8,7 @@ import {
   forceKeyboard,
   formatQuantity,
   formatTry,
+  lineTotal,
   needsPriceConfirm,
   parseCallback,
   parseQtyPrice,
@@ -197,7 +198,7 @@ async function chooseBuy(
   messageId: number | null,
   ctx: HandlerContext,
 ): Promise<void> {
-  const chatRow = await loadChat(ctx.db, chat);
+  const chatRow = await loadChat(ctx.db, chat, ctx.now);
   let quantity = row.suggestedQuantity;
   let price = row.signalPrice;
   let status: "bought" | "bought_different" = "bought";
@@ -289,7 +290,7 @@ async function onConfirm(
   row: DecisionRow,
   ctx: HandlerContext,
 ): Promise<void> {
-  const chatRow = await loadChat(ctx.db, chat);
+  const chatRow = await loadChat(ctx.db, chat, ctx.now);
   if (!yes || !chatRow || chatRow.payload.signalId !== signalId) {
     await ctx.db.transaction([clearChat(updateId, chat)]);
     await ctx.telegram("sendMessage", { chat_id: chat, text: "İşlem iptal edildi." });
@@ -354,7 +355,7 @@ async function onConfirm(
 
 async function onText(text: string, updateId: number, chat: number, ctx: HandlerContext): Promise<void> {
   if (await tryTradeText(text, updateId, chat, ctx)) return;
-  const chatRow = await loadChat(ctx.db, chat);
+  const chatRow = await loadChat(ctx.db, chat, ctx.now);
   if (!chatRow || chatRow.state !== "diff_qty" || chatRow.payload.signalId === undefined) return;
   const row = await loadDecision(ctx.db, chatRow.payload.signalId);
   if (!row) return;
@@ -386,7 +387,8 @@ async function onText(text: string, updateId: number, chat: number, ctx: Handler
 }
 
 function summaryText(row: DecisionRow, quantity: string, price: string): string {
-  return `${formatQuantity(row.assetType, row.symbol, quantity)} × ${formatTry(price)} kaydedeyim mi?`;
+  const total = formatTry(lineTotal(quantity, price));
+  return `${formatQuantity(row.assetType, row.symbol, quantity)} × ${formatTry(price)} = ${total} kaydedeyim mi?`;
 }
 
 function openForChoice(row: DecisionRow, now: Date): boolean {
@@ -419,10 +421,14 @@ async function loadDecision(db: Database, signalId: number): Promise<DecisionRow
   };
 }
 
-async function loadChat(db: Database, chatId: number): Promise<{ state: string; payload: ChatPayload } | null> {
+async function loadChat(
+  db: Database,
+  chatId: number,
+  now: Date,
+): Promise<{ state: string; payload: ChatPayload } | null> {
   const [row] = await db.query(CHAT_STATE_SQL, [chatId]);
   if (!row) return null;
-  if (new Date(String(row.expires_at)).getTime() <= Date.now()) return null;
+  if (new Date(String(row.expires_at)).getTime() <= now.getTime()) return null;
   const payload = typeof row.payload === "string" ? JSON.parse(row.payload) : row.payload;
   return { state: String(row.state), payload: payload as ChatPayload };
 }

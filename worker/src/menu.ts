@@ -1,4 +1,4 @@
-import { formatQuantity } from "./flow";
+import { formatQuantity, lineTotal } from "./flow";
 
 export const MENU_KEYBOARD = {
   keyboard: [
@@ -231,7 +231,9 @@ export function tradeSummary(input: {
   const verb = input.kind === "sell" ? "satış" : "alış";
   const amount = formatQuantity(input.assetType ?? "", input.symbol ?? "", input.quantity);
   const name = input.assetType === "crypto" ? "" : ` ${displayName(input.symbol ?? "", input.assetType ?? "")}`;
-  return `${amount}${name} × ${formatMoney(input.price ?? "0")} ${verb}, ${when}. Kaydedeyim mi?`;
+  const price = input.price ?? "0";
+  const total = formatMoney(lineTotal(input.quantity, price));
+  return `${amount}${name} × ${formatMoney(price)} = ${total} ${verb}, ${when}. Kaydedeyim mi?`;
 }
 
 export function tradeSaved(input: {

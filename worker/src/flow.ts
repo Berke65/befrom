@@ -50,9 +50,16 @@ export function parseQtyPrice(
   if (parts.length !== 2) {
     return { error: `Kaç adet ve hangi fiyattan ${verb}? Örnek: 50 46,10` };
   }
-  const quantity = parseDecimal(parts[0]);
-  const price = parseDecimal(parts[1]);
-  if (!quantity || !price || Number(price) <= 0 || Number(quantity) <= 0) {
+  const quantityRead = parseNumber(parts[0], "qty");
+  const priceRead = parseNumber(parts[1], "qty");
+  if (!quantityRead || !priceRead) {
+    return { error: `Adet ve fiyatı anlayamadım. Örnek: 50 46,10` };
+  }
+  if ("ambiguous" in quantityRead) return { error: ambiguityText(quantityRead.ambiguous) };
+  if ("ambiguous" in priceRead) return { error: ambiguityText(priceRead.ambiguous) };
+  const quantity = quantityRead.value;
+  const price = priceRead.value;
+  if (Number(price) <= 0 || Number(quantity) <= 0) {
     return { error: `Adet ve fiyatı anlayamadım. Örnek: 50 46,10` };
   }
   if (assetType === "stock" && !isWhole(quantity)) {
@@ -149,9 +156,11 @@ export function boughtText(
 }
 
 export function parseAmount(text: string): { amount: string } | { error: string } {
-  const amount = parseDecimal(text.trim());
-  if (!amount || Number(amount) <= 0) return { error: "Tutarı anlayamadım. Örnek: 5000" };
-  return { amount };
+  const read = parseNumber(text.trim(), "cash");
+  if (!read) return { error: "Tutarı anlayamadım. Örnek: 5000" };
+  if ("ambiguous" in read) return { error: ambiguityText(read.ambiguous) };
+  if (Number(read.value) <= 0) return { error: "Tutarı anlayamadım. Örnek: 5000" };
+  return { amount: read.value };
 }
 
 export function exceeds(quantity: string, held: string): boolean {
@@ -197,10 +206,108 @@ function scaled(value: string): bigint {
   return negative ? -amount : amount;
 }
 
-function parseDecimal(token: string): string | null {
-  const normalized = token.replace(",", ".");
-  if (!/^\d+(\.\d+)?$/.test(normalized)) return null;
-  return normalized;
+export type NumberMode = "cash" | "qty";
+
+export type NumberRead =
+  | { value: string }
+  | { ambiguous: { whole: string; decimal: string } }
+  | null;
+
+const GROUPED = /^[1-9]\d{0,2}(\.\d{3})+$/;
+
+/**
+ * Türkçe sayı okuma.
+ * - Nokta ve virgül birlikte: nokta binlik, virgül ondalık (13.000,50 → 13000.50).
+ * - Sadece virgül: ondalık (103,80 → 103.80). Nakitte noktasız ve virgülden sonra
+ *   tam 3 rakam (13,000) belirsizdir, sorulur.
+ * - Birden fazla nokta: binlik (1.000.000 → 1000000).
+ * - Tek nokta: nakitte sonrasında tam 3 rakam binlik, değilse ondalık. Adet/fiyatta
+ *   "0." ile başlıyorsa ondalık, tam 3 rakamsa belirsiz (sorulur), değilse ondalık.
+ */
+export function parseNumber(token: string, mode: NumberMode): NumberRead {
+  const text = token.trim();
+  if (!/^[\d.,]+$/.test(text)) return null;
+  const commas = text.split(",").length - 1;
+  const dots = text.split(".").length - 1;
+  if (commas > 1) return null;
+
+  if (commas === 1 && dots > 0) {
+    const [whole, fraction] = text.split(",");
+    if (!GROUPED.test(whole) || !/^\d+$/.test(fraction)) return null;
+    return { value: `${whole.replaceAll(".", "")}.${fraction}` };
+  }
+  if (commas === 1) {
+    const [whole, fraction] = text.split(",");
+    if (!/^\d+$/.test(whole) || !/^\d+$/.test(fraction)) return null;
+    if (mode === "cash" && fraction.length === 3 && !/^0+$/.test(whole)) {
+      return { ambiguous: readings(whole, fraction) };
+    }
+    return { value: `${whole}.${fraction}` };
+  }
+  if (dots > 1) {
+    if (!GROUPED.test(text)) return null;
+    return { value: text.replaceAll(".", "") };
+  }
+  if (dots === 1) {
+    const [whole, fraction] = text.split(".");
+    if (!/^\d+$/.test(whole) || !/^\d+$/.test(fraction)) return null;
+    const thousands = fraction.length === 3 && GROUPED.test(text);
+    if (mode === "cash") {
+      return { value: thousands ? `${whole}${fraction}` : `${whole}.${fraction}` };
+    }
+    if (thousands) return { ambiguous: readings(whole, fraction) };
+    return { value: `${whole}.${fraction}` };
+  }
+  return { value: text };
+}
+
+export function ambiguityText(read: { whole: string; decimal: string }): string {
+  const { whole, decimal } = read;
+  const ask = `Bunu iki türlü okuyabilirim. ${whole} ${questionWord(whole)}, ${decimal} ${questionWord(decimal)}?`;
+  if (decimal.includes(",")) {
+    return `${ask} Lütfen noktasız (${whole}) ya da virgülle (${decimal}) yaz.`;
+  }
+  return `${ask} Lütfen ${whole} ya da ${decimal} olarak yaz.`;
+}
+
+/** Adet × fiyat, kuruşa yuvarlanmış (yarım yukarı), ondalık nokta ile. */
+export function lineTotal(quantity: string, price: string): string {
+  const product = scaled(quantity) * scaled(price);
+  const unit = 100000000n * 1000000n;
+  const negative = product < 0n;
+  const absolute = negative ? -product : product;
+  const cents = (absolute + unit / 2n) / unit;
+  const whole = cents / 100n;
+  const rest = String(cents % 100n).padStart(2, "0");
+  return `${negative ? "-" : ""}${whole}.${rest}`;
+}
+
+function readings(whole: string, fraction: string): { whole: string; decimal: string } {
+  const joined = `${whole}${fraction}`.replace(/^0+(?=\d)/, "");
+  const kept = fraction.replace(/0+$/, "");
+  return { whole: joined, decimal: kept ? `${whole},${kept}` : whole };
+}
+
+const UNIT_WORD = ["mı", "mi", "mi", "mü", "mü", "mi", "mı", "mi", "mi", "mu"];
+const TEN_WORD = ["", "mu", "mi", "mu", "mı", "mi", "mı", "mi", "mi", "mı"];
+const GROUP_WORD = ["", "mi", "mu", "mı"];
+
+/** Sayının sesli okunuşundaki son kelimeye göre soru eki: 13 → mü, 1250 → mi. */
+function questionWord(shown: string): string {
+  const [whole, fraction] = shown.split(",");
+  const digits = (fraction ?? whole).replace(/^0+(?=\d)/, "");
+  if (/^0+$/.test(digits)) return UNIT_WORD[0];
+  let rest = digits;
+  for (let group = 0; rest.length > 0; group += 1) {
+    const chunk = rest.slice(-3).padStart(3, "0");
+    rest = rest.slice(0, -3);
+    if (chunk === "000") continue;
+    if (group > 0) return GROUP_WORD[Math.min(group, 3)];
+    if (chunk[2] !== "0") return UNIT_WORD[Number(chunk[2])];
+    if (chunk[1] !== "0") return TEN_WORD[Number(chunk[1])];
+    return "mü";
+  }
+  return UNIT_WORD[0];
 }
 
 function isWhole(value: string): boolean {
