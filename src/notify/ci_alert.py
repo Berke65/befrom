@@ -18,6 +18,9 @@ from src.notify.telegram import send_messages
 
 logger = logging.getLogger(__name__)
 
+# Yedek alarmı sessiz gelir (gece/pazar). Tarama alarmları sesli kalır.
+SILENT_MODES = frozenset({"backup"})
+
 
 def alert_text(*, job: str, mode: str, slot: str, run_url: str) -> str:
     return f"⛔ {job} düştü\nİş: {mode}\nSlot: {slot}\n{run_url}"
@@ -34,6 +37,7 @@ def _urls() -> dict[str, str | None]:
         "bist": optional("HC_PING_BIST"),
         "crypto": optional("HC_PING_CRYPTO"),
         "evaluate": optional("HC_PING_EVALUATE"),
+        "backup": optional("HC_PING_BACKUP"),
     }
 
 
@@ -57,7 +61,7 @@ def notify_test_failure(mode: str) -> None:
     chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
     if token and chat_id:
         try:
-            send_messages(token, chat_id, [text])
+            send_messages(token, chat_id, [text], silent=mode in SILENT_MODES)
         except Exception:
             logger.exception("Test uyarısı Telegram'a gidemedi")
     else:
@@ -67,7 +71,7 @@ def notify_test_failure(mode: str) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Başarısız test uyarısı")
-    parser.add_argument("--mode", required=True, choices=["bist", "crypto", "evaluate", "all"])
+    parser.add_argument("--mode", required=True, choices=["bist", "crypto", "evaluate", "all", "backup"])
     args = parser.parse_args(argv)
     notify_test_failure(args.mode)
     return 0

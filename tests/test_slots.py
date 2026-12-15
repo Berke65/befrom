@@ -45,3 +45,16 @@ def test_failure_alert_names_the_job_slot_and_run() -> None:
     assert "İş: crypto" in text
     assert "Slot: crypto 2026-12-05 21:00" in text
     assert text.endswith("https://github.com/Berke65/befrom/actions/runs/1")
+
+
+def test_backup_cron_belongs_to_the_last_sunday() -> None:
+    sunday = datetime.fromisoformat("2026-12-20T04:05:00+03:00")
+    assert slot_from_schedule("0 1 * * 0", sunday) == "backup 2026-12-20 04:00"
+    monday = datetime.fromisoformat("2026-12-21T02:10:00+03:00")
+    assert slot_from_schedule("0 1 * * 0", monday) == "backup 2026-12-20 04:00"
+    early_sunday = datetime.fromisoformat("2026-12-20T03:59:00+03:00")
+    assert slot_from_schedule("0 1 * * 0", early_sunday) == "backup 2026-12-13 04:00"
+
+
+def test_backup_slot_is_always_a_final_attempt() -> None:
+    assert is_final_attempt("backup 2026-12-20 04:00", datetime.fromisoformat("2026-12-20T04:00:00+03:00"))

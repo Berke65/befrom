@@ -1,0 +1,207 @@
+name: Yedek
+
+on:
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: Planlanan slot (boşsa elle çalıştırma)
+        required: false
+        type: string
+  schedule:
+    # Pazar 04:00 TR (Worker yedeği; asıl tetik Worker)
+    - cron: "0 1 * * 0"
+
+concurrency:
+  group: befrom-backup
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  PG_BIN: /usr/lib/postgresql/18/bin
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        # Neon: PostgreSQL 18.7 (ci.yml ile aynı)
+        image: postgres:18.7
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: befrom_restore
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Süre kontrolü
+        id: deadline
+        env:
+          SCAN_EVENT: ${{ github.event_name }}
+          SCAN_SCHEDULE: ${{ github.event.schedule }}
+          SCAN_SLOT: ${{ inputs.slot }}
+          TZ: Europe/Istanbul
+        run: python -m src.jobs.backup_gate
+
+      - name: Sırlar
+        if: steps.deadline.outputs.skip != 'true'
+        env:
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          HC_PING_BACKUP: ${{ secrets.HC_PING_BACKUP }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          missing=0
+          for name in BACKUP_PASSPHRASE HC_PING_BACKUP DATABASE_URL; do
+            if [ -z "${!name//[[:space:]]/}" ]; then
+              echo "$name yok"
+              missing=1
+            else
+              echo "$name var"
+            fi
+          done
+          exit "$missing"
+
+      - name: Bağımlılıklar
+        if: steps.deadline.outputs.skip != 'true'
+        run: pip install -r requirements.txt
+
+      - name: Slot
+        id: claim
+        if: steps.deadline.outputs.skip != 'true'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SCAN_EVENT: ${{ github.event_name }}
+          SCAN_SCHEDULE: ${{ github.event.schedule }}
+          SCAN_SLOT: ${{ inputs.slot }}
+          TZ: Europe/Istanbul
+        run: python -m src.jobs.backup claim
+
+      - name: Healthchecks başlangıç
+        if: steps.claim.outputs.run == 'true'
+        env:
+          HC_PING_BACKUP: ${{ secrets.HC_PING_BACKUP }}
+        run: curl -fsS -m 10 --retry 3 -o /dev/null "${HC_PING_BACKUP%/}/start"
+
+      - name: PostgreSQL 18 istemcisi
+        if: steps.claim.outputs.run == 'true'
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsS -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+            https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-18
+          "$PG_BIN/pg_dump" --version
+          "$PG_BIN/pg_restore" --version
+          gpg --version | head -n 1
+
+      - name: Dump
+        if: steps.claim.outputs.run == 'true'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          python -m src.jobs.backup dump \
+            --pg-dump "$PG_BIN/pg_dump" \
+            --out "$RUNNER_TEMP/befrom.dump" \
+            --counts "$RUNNER_TEMP/counts.json"
+
+      - name: Şifrele
+        if: steps.claim.outputs.run == 'true'
+        env:
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          BACKUP_FILE: ${{ steps.claim.outputs.file }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 \
+            --symmetric --cipher-algo AES256 --compress-algo none \
+            -o "$RUNNER_TEMP/out/$BACKUP_FILE" "$RUNNER_TEMP/befrom.dump" \
+            3< <(printf '%s' "$BACKUP_PASSPHRASE")
+          rm -f "$RUNNER_TEMP/befrom.dump"
+          ls -l "$RUNNER_TEMP/out"
+
+      - name: Geri yükleme denemesi
+        if: steps.claim.outputs.run == 'true'
+        env:
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          BACKUP_FILE: ${{ steps.claim.outputs.file }}
+          RESTORE_URL: postgresql://postgres@localhost:5432/befrom_restore
+        run: |
+          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 \
+            --decrypt -o "$RUNNER_TEMP/restore.dump" "$RUNNER_TEMP/out/$BACKUP_FILE" \
+            3< <(printf '%s' "$BACKUP_PASSPHRASE")
+          "$PG_BIN/pg_restore" --no-owner --no-privileges --exit-on-error \
+            -h localhost -U postgres -d befrom_restore "$RUNNER_TEMP/restore.dump"
+          rm -f "$RUNNER_TEMP/restore.dump"
+          python -m src.jobs.backup verify --counts "$RUNNER_TEMP/counts.json"
+
+      - name: Artifact
+        if: steps.claim.outputs.run == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.claim.outputs.file }}
+          path: ${{ runner.temp }}/out/${{ steps.claim.outputs.file }}
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Slot tamam
+        if: steps.claim.outputs.run == 'true'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          BACKUP_SLOT: ${{ steps.claim.outputs.slot }}
+        run: python -m src.jobs.backup finish --status done
+
+      - name: Healthchecks başarı
+        if: steps.claim.outputs.run == 'true'
+        env:
+          HC_PING_BACKUP: ${{ secrets.HC_PING_BACKUP }}
+        run: curl -fsS -m 10 --retry 3 -o /dev/null "${HC_PING_BACKUP%/}"
+
+      - name: Slot başarısız
+        if: failure() && steps.claim.outputs.slot != ''
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          BACKUP_SLOT: ${{ steps.claim.outputs.slot }}
+        run: python -m src.jobs.backup finish --status failed
+
+  alert:
+    needs: backup
+    if: failure()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Bağımlılıklar
+        run: pip install -r requirements.txt
+
+      - name: Yedek uyarısı
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          HC_PING_BACKUP: ${{ secrets.HC_PING_BACKUP }}
+          SCAN_EVENT: ${{ github.event_name }}
+          SCAN_SCHEDULE: ${{ github.event.schedule }}
+          SCAN_SLOT: ${{ inputs.slot }}
+          FAILED_JOB: yedek
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python -m src.notify.ci_alert --mode backup

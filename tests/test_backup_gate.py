@@ -84,3 +84,13 @@ def test_a_late_backup_returns_before_the_scan(monkeypatch, capsys) -> None:
     monkeypatch.setattr("src.main.datetime", _Clock)
     assert main(["--mode", "crypto"]) == 0
     assert "slot=crypto 2026-12-07 09:00" in capsys.readouterr().out
+
+
+def test_backup_slot_window_closes_at_07_00_on_sunday() -> None:
+    inside = datetime(2026, 12, 20, 6, 59, tzinfo=TIMEZONE)
+    assert late_backup_line("schedule", "0 1 * * 0", "", inside) is None
+    late = datetime(2026, 12, 20, 7, 1, tzinfo=TIMEZONE)
+    line = late_backup_line("schedule", "0 1 * * 0", "", late)
+    assert line is not None
+    assert "slot=backup 2026-12-20 04:00" in line
+    assert "son deneme=2026-12-20 07:00" in line

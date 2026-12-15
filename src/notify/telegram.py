@@ -41,6 +41,7 @@ class Outgoing:
     markup: dict | None = None
     edit_message_id: int | None = None
     clear_message_for: int | None = None
+    silent: bool = False
 
 
 @dataclass(frozen=True)
@@ -372,8 +373,9 @@ def build_outcome_message(
     return "\n".join(blocks).rstrip() + _error_block(errors)
 
 
-def send_messages(token: str, chat_id: str, texts: list[str]) -> None:
-    send_outgoing(token, chat_id, [Outgoing(text=text) for text in texts])
+def send_messages(token: str, chat_id: str, texts: list[str], *, silent: bool = False) -> None:
+    """silent: Telegram bildirimi sesiz gelir (disable_notification)."""
+    send_outgoing(token, chat_id, [Outgoing(text=text, silent=silent) for text in texts])
 
 
 def send_outgoing(
@@ -395,17 +397,26 @@ def send_outgoing(
         chunks = split_message(item.text)
         for index, chunk in enumerate(chunks):
             markup = item.markup if index == len(chunks) - 1 else None
-            message_id = _post(url, chat_id, chunk, markup)
+            message_id = _post(url, chat_id, chunk, markup, silent=item.silent)
             if item.signal_id is not None and index == len(chunks) - 1:
                 linked.append((item.signal_id, message_id))
     return linked, cleared
 
 
-def _post(url: str, chat_id: str, text: str, reply_markup: dict | None = None) -> int:
+def _post(
+    url: str,
+    chat_id: str,
+    text: str,
+    reply_markup: dict | None = None,
+    *,
+    silent: bool = False,
+) -> int:
     def call() -> int:
         payload: dict = {"chat_id": chat_id, "text": text}
         if reply_markup is not None:
             payload["reply_markup"] = reply_markup
+        if silent:
+            payload["disable_notification"] = True
         response = requests.post(url, json=payload, timeout=30)
         response.raise_for_status()
         body = response.json()

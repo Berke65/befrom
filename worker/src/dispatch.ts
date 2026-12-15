@@ -15,7 +15,16 @@ import {
 } from "./sql";
 
 const REPO = "Berke65/befrom";
-const WORKFLOW = "scan.yml";
+const SCAN_WORKFLOW = "scan.yml";
+const BACKUP_WORKFLOW = "backup.yml";
+
+/** Yedek ayrı workflow'dur ve yalnız slot input'u alır; fazla input 422 döner. */
+export function dispatchTarget(item: DueSlot): { workflow: string; inputs: Record<string, string> } {
+  if (item.job === "backup") {
+    return { workflow: BACKUP_WORKFLOW, inputs: { slot: item.slot } };
+  }
+  return { workflow: SCAN_WORKFLOW, inputs: { mode: item.job, slot: item.slot } };
+}
 
 export const MISSING_TOKEN_TEXT = "Worker'da GitHub anahtarı tanımlı değil";
 
@@ -53,15 +62,13 @@ export async function dispatchWorkflow(
   token: string,
   item: DueSlot,
 ): Promise<{ status: number; body: string }> {
+  const target = dispatchTarget(item);
   const response = await fetchFn(
-    `https://api.github.com/repos/${REPO}/actions/workflows/${WORKFLOW}/dispatches`,
+    `https://api.github.com/repos/${REPO}/actions/workflows/${target.workflow}/dispatches`,
     {
       method: "POST",
       headers: dispatchHeaders(token),
-      body: JSON.stringify({
-        ref: "main",
-        inputs: { mode: item.job, slot: item.slot },
-      }),
+      body: JSON.stringify({ ref: "main", inputs: target.inputs }),
     },
   );
   return { status: response.status, body: clipGithubBody(await response.text(), token) };

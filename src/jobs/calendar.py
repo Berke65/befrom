@@ -27,6 +27,7 @@ RULES: tuple[SlotRule, ...] = (
     SlotRule("crypto", "daily", "21:00", "22:00", "0 18 * * *"),
     SlotRule("bist", "weekdays", "18:30", "21:00", "30 15 * * 1-5"),
     SlotRule("evaluate", "daily", "19:00", "20:00", "0 16 * * *"),
+    SlotRule("backup", "sunday", "04:00", "07:00", "0 1 * * 0"),
 )
 
 
@@ -52,6 +53,8 @@ def _clock(value: str) -> time:
 def _matches(moment: datetime, days: str) -> bool:
     if days == "daily":
         return True
+    if days == "sunday":
+        return moment.weekday() == 6
     return moment.weekday() < 5
 
 

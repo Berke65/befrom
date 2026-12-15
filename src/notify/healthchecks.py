@@ -13,6 +13,7 @@ _MODE_KEYS = {
     "crypto": ("crypto",),
     "evaluate": ("evaluate",),
     "all": ("bist", "crypto", "evaluate"),
+    "backup": ("backup",),
 }
 
 

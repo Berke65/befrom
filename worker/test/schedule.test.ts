@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   claimAuthWarning,
   dispatchOnceWithRetry,
+  dispatchTarget,
   dispatchWorkflow,
   githubFailureText,
   MISSING_TOKEN_TEXT,
@@ -30,6 +31,18 @@ describe("takvim", () => {
 
     const saturdayEvening = new Date("2026-12-05T18:00:00Z");
     expect(dueSlots(saturdayEvening).map((item) => item.job)).toEqual(["crypto"]);
+  });
+
+  it("lists the Sunday 04:00 backup until 07:00 and never on Saturday", () => {
+    const start = dueSlots(new Date("2026-12-20T01:00:00Z")).find((item) => item.job === "backup");
+    expect(start?.slot).toBe("backup 2026-12-20 04:00");
+    expect(start?.final).toBe(false);
+    const last = dueSlots(new Date("2026-12-20T04:00:00Z")).find((item) => item.job === "backup");
+    expect(last?.final).toBe(true);
+    expect(dueSlots(new Date("2026-12-20T04:15:00Z")).map((item) => item.job)).not.toContain("backup");
+    expect(dueSlots(new Date("2026-12-20T00:45:00Z")).map((item) => item.job)).not.toContain("backup");
+    expect(dueSlots(new Date("2026-12-19T01:00:00Z")).map((item) => item.job)).not.toContain("backup");
+    expect(dueSlots(new Date("2026-12-21T01:00:00Z")).map((item) => item.job)).not.toContain("backup");
   });
 
   it("does not dispatch a finished slot or a run that started within 30 minutes", () => {
@@ -68,6 +81,23 @@ describe("dispatch", () => {
     expect(fetchFn).toHaveBeenCalledTimes(2);
     const body = JSON.parse(String(fetchFn.mock.calls[0][1]?.body));
     expect(body.inputs.slot).toBe("crypto 2026-12-05 21:00");
+  });
+
+  it("sends the backup slot to backup.yml with only the slot input", async () => {
+    const fetchFn = vi.fn(async () => new Response(null, { status: 204 }));
+    const item = { job: "backup" as const, slot: "backup 2026-12-20 04:00", final: false };
+    await dispatchWorkflow(fetchFn, "token", item);
+    expect(String(fetchFn.mock.calls[0][0])).toBe(
+      "https://api.github.com/repos/Berke65/befrom/actions/workflows/backup.yml/dispatches",
+    );
+    expect(JSON.parse(String(fetchFn.mock.calls[0][1]?.body))).toEqual({
+      ref: "main",
+      inputs: { slot: "backup 2026-12-20 04:00" },
+    });
+    expect(dispatchTarget({ job: "crypto", slot: "crypto 2026-12-20 09:00", final: false })).toEqual({
+      workflow: "scan.yml",
+      inputs: { mode: "crypto", slot: "crypto 2026-12-20 09:00" },
+    });
   });
 
   it("sends the GitHub dispatch headers", async () => {
