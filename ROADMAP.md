@@ -3,10 +3,10 @@
 Kişisel, orta vadeli (1-4 hafta) yatırım fırsatı tarayıcısı. İlk 4-8 hafta
 gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 
-## Sıradaki adımlar (15.12.2026 itibarıyla)
+## Sıradaki adımlar (16.12.2026 itibarıyla)
 1. Faz 2A düzeltmesi (3 dilim) ve uçtan uca Telegram testi: tamamlandı (15.12)
-2. Faz 2B 1. tur düzeltmeleri
-3. Faz 2C yedekleme (2. turun migration'larından ÖNCE)
+2. Faz 2B 1. tur düzeltmeleri: tamamlandı, yalnız EVDS canlı teyidi kaldı (16.12 09:00 logu)
+3. Faz 2C yedekleme: tamamlandı (15.12)
 4. Faz 2B 2. tur (takip bloğu, portföy kâr/zarar, kaçırdıklarım, detay,
    stop, haftalık karne); ~21.12 mum karşılaştırması
 5. İzleme sürer; Faz 3 geriye dönük test; 4-8 hafta sonunda gerçek para kararı
@@ -92,7 +92,11 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       altına düşebiliyor (27.11.2026'da %4,96) + test (a9b7464)
 - [ ] EVDS teşhisi: loga HTTP durum kodu, seri adı, frekans, satır sayısı
       (anahtar asla loglanmaz); "veri_yok" nedenini bul ve düzelt. Teşhis
-      logu eklendi (a9b7464); neden loglardan okunacak.
+      logu eklendi (a9b7464); neden loglardan okunacak. Neden bulundu
+      (15.12): EVDS_API_KEY GitHub secret'ı hiç tanımlanmamıştı, log
+      'key başlığı=yok'. 15.12 akşamı anahtar alındı ve eklendi. 16.12 09:00
+      logunda seri adı/satır sayısı görülünce kapanır; hâlâ 'yok' derse
+      scan.yml env eşlemesi kontrol edilir.
 - [x] AHGAZ gölge girişi: Kod doğru: giriş sonraki mumun açılışı (a9b7464
       testi). Yahoo'da 04.12 açılışı 46,24 ve 03.12 kapanışına eşit (04.12
       low da 46,24); veri tesadüfü. ALARK/BRSAN girişleri açılışla doldu
@@ -108,9 +112,17 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       zararsız.
 
 ## Faz 2C: Güvenlik ağı (2. turdan önce)
-- [ ] Haftalık pg_dump, BACKUP_PASSPHRASE ile gpg şifreli, Actions
+- [x] Haftalık pg_dump, BACKUP_PASSPHRASE ile gpg şifreli, Actions
       artifact 90 gün, Neon sürümüyle uyumlu pg_dump, Worker takvimine eklenir
-- [ ] Geri yükleme bir kez denenir (yedeği açılamayan yedek yok sayılır)
+      (a819b8d; pazar 04:00 TR, son deneme 07:00; yedek cron 0 1 * * 0 UTC;
+      alarmlar sessiz bildirim; healthchecks 'backup' check'i cron 0 4 * * 0
+      Europe/Istanbul grace 195 dk, HC_PING_BACKUP)
+- [x] Geri yükleme her koşuda otomatik denenir: postgres:18.7'ye pg_restore +
+      5 tablo sayım karşılaştırması; artifact yalnız doğrulamadan sonra
+      yüklenir. İlk yedek 15.12.2026, 1,37 MB, doğrulandı. Elle geri yükleme
+      rehberi docs/RESTORE.md (boş veritabanına).
+- [ ] docs/RESTORE.md bir kez elle denenecek (Neon branch'inde boş
+      befrom_restore veritabanı)
 
 ## Faz 2B 2. tur: takip, kaçırdıklarım, stop, karne
 - [ ] Takip bloğu: her tarama mesajının altında (BIST taramasında hisse ve
@@ -137,10 +149,15 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       HC_PING_REPORT): tutma oranı, ortalama getiri, kıyaslar, en iyi/en kötü,
       kural bazında başarı, senin seçimlerin vs sistem, 50 sonuç altında
       güvenilmezlik uyarısı
+- [ ] Reel getiri: EVDS'den TÜFE (aylık) çekilir; karnede sonuçlar
+      enflasyondan arındırılmış olarak da gösterilir (mevduat kıyasının
+      tamamlayıcısı).
 - [ ] Menüdeki Karne cevapsız kalıp süresi dolan sinyalleri 'Almadın' sayıyor;
       'Süresi doldu' ayrı satır olsun (15.12 testinde görüldü)
 - [ ] View değişiklikleri geriye uyumlu: önce sütun ekle, Worker okur, eski
       sütun sonraki dilimde silinir; migration ve Worker aynı commit
+- [ ] TCMB resmi USD/TRY kuru (EVDS) ile Yahoo USDTRY=X çapraz kontrolü; fark
+      eşiği aşarsa veri uyarısı (dolar ve gram altın kıyası için).
 
 ## Faz 3: Öğrenme
 - [ ] Geriye dönük test (backtesting.py / vectorbt), komisyon dahil,
@@ -149,6 +166,10 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       etkilemez), 50-100 sonuç olmadan değişmez
 - [ ] Sonra: kullanıcı tercihlerinden öğrenme
 - [ ] İleride: scikit-learn / LightGBM
+- [ ] Aday piyasa havası verileri (EVDS): TCMB faiz kararı günleri, yabancı
+      yatırımcı haftalık hisse alım-satımı. Kural olarak eklenmez; 50-100
+      sinyal sonucu birikince etkisi ölçülür, anlamlıysa ağırlık/filtre olarak
+      değerlendirilir.
 
 ## Faz 4: Panel
 - [ ] Telegram Mini App (Cloudflare, ücretsiz), Streamlit yerine
@@ -182,3 +203,12 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
   push + CI yeşil. Sormadan geçici workflow veya tek seferlik canlı iş yok.
 - İleride (gelir olursa): küçük VPS, KAP/haber analizi için AI API,
   lisanslı anlık BIST verisi.
+- BACKUP_PASSPHRASE kaybolursa yedekler açılamaz; parola yöneticisinde ve
+  kâğıtta saklanır, sohbete/koda yapıştırılmaz.
+- Neon ücretsiz planda geçmiş saklama 6 saat; asıl geri dönüş haftalık yedek.
+- EVDS anahtarı: evds3.tcmb.gov.tr → giriş → kullanıcı adı → Profilim → API Key
+  Kopyala; GitHub secret EVDS_API_KEY. İstek 'key' HTTP başlığıyla.
+- GitHub secret'ları (14): BACKUP_PASSPHRASE, BUDGET_TRY, CLOUDFLARE_ACCOUNT_ID,
+  CLOUDFLARE_API_TOKEN, DATABASE_URL, EVDS_API_KEY, HC_PING_BACKUP,
+  HC_PING_BIST, HC_PING_CRYPTO, HC_PING_EVALUATE, TELEGRAM_CHAT_ID,
+  TELEGRAM_TOKEN, TELEGRAM_WEBHOOK_SECRET, WORKER_GITHUB_TOKEN.
