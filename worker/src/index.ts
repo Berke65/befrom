@@ -1,6 +1,7 @@
 import { neon, type NeonQueryFunction } from "@neondatabase/serverless";
 import { handleUpdate, type Database } from "./handle";
 import { startDispatch } from "./dispatch";
+import { errorCode, logError, secretValues, stepOf, withStep } from "./errors";
 import { EXPECTED_REVISION, UPDATING_TEXT } from "./revision";
 import { REVISION_SQL } from "./sql";
 
@@ -12,7 +13,20 @@ export interface Env {
   GITHUB_DISPATCH_TOKEN?: string;
 }
 
-const FAILURE_TEXT = "Bir hata oluştu";
+export { publicError } from "./errors";
+
+export function failureText(code: string): string {
+  return `Bir hata oluştu (kod: ${code})`;
+}
+
+export function envSecrets(env: Env): string[] {
+  return secretValues([
+    env.DATABASE_URL,
+    env.TELEGRAM_TOKEN,
+    env.TELEGRAM_WEBHOOK_SECRET,
+    env.GITHUB_DISPATCH_TOKEN,
+  ]);
+}
 
 export function workerDatabaseUrl(url: string | undefined): string {
   const trimmed = (url ?? "").trim();
@@ -24,18 +38,9 @@ export function workerDatabaseUrl(url: string | undefined): string {
   return normalized;
 }
 
-export function publicError(error: unknown): { message: string; stack?: string } {
-  const message = error instanceof Error ? error.message : String(error);
-  const stack = error instanceof Error ? error.stack : undefined;
-  return {
-    message: redact(message),
-    stack: stack ? redact(stack) : undefined,
-  };
-}
-
 export default {
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-    ctx.waitUntil(dispatchScheduled(env, new Date()));
+    ctx.waitUntil(runScheduled(env, new Date()));
   },
 
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -46,28 +51,36 @@ export default {
       if (!secret || secret !== (env.TELEGRAM_WEBHOOK_SECRET ?? "").trim()) {
         return new Response("unauthorized", { status: 401 });
       }
-      update = (await request.json()) as Record<string, unknown>;
+      update = await withStep(
+        "webhook.parse",
+        async () => (await request.json()) as Record<string, unknown>,
+      );
       const token = (env.TELEGRAM_TOKEN ?? "").trim();
-      const db = neonDatabase(neon(workerDatabaseUrl(env.DATABASE_URL)));
-      const revisions = await db.query(REVISION_SQL);
+      const db = await withStep(
+        "webhook.db",
+        async () => neonDatabase(neon(workerDatabaseUrl(env.DATABASE_URL))),
+      );
+      const revisions = await withStep("webhook.revision", () => db.query(REVISION_SQL));
       if (!revisionIsCurrent(revisions, EXPECTED_REVISION)) {
         await tellUpdating(token, env, update);
         return new Response("ok");
       }
-      await handleUpdate(update, {
+      await withStep("webhook.handle", () => handleUpdate(update, {
         db,
         chatId: (env.TELEGRAM_CHAT_ID ?? "").trim(),
         now: new Date(),
         telegram: (method, body) => callTelegram(token, method, body),
-      });
-    } catch (error) {
-      const reported = publicError(error);
-      console.error(JSON.stringify({
-        update_id: update.update_id ?? null,
-        message: reported.message,
-        stack: reported.stack,
       }));
-      await notifyFailure(env, update);
+    } catch (error) {
+      const code = errorCode();
+      logError({
+        code,
+        step: stepOf(error) ?? "webhook",
+        error,
+        updateId: update.update_id,
+        secrets: envSecrets(env),
+      });
+      await notifyFailure(env, update, code);
       return new Response("ok");
     }
     return new Response("ok");
@@ -114,14 +127,50 @@ async function callTelegram(
   throw new Error(`Telegram ${method} ${response.status} ${description}`.trim());
 }
 
-async function dispatchScheduled(env: Env, now: Date): Promise<void> {
-  const db = neonDatabase(neon(workerDatabaseUrl(env.DATABASE_URL)));
-  await startDispatch(db, fetch, env.GITHUB_DISPATCH_TOKEN, now, async (text) => {
+export interface ScheduledDeps {
+  database(env: Env): Database;
+  fetchFn: typeof fetch;
+  notify(env: Env, text: string): Promise<void>;
+}
+
+const LIVE_SCHEDULED: ScheduledDeps = {
+  database: (env) => neonDatabase(neon(workerDatabaseUrl(env.DATABASE_URL))),
+  fetchFn: (input, init) => fetch(input, init),
+  notify: async (env, text) => {
     const chat = (env.TELEGRAM_CHAT_ID ?? "").trim();
     const telegram = (env.TELEGRAM_TOKEN ?? "").trim();
     if (!chat || !telegram) return;
     await callTelegram(telegram, "sendMessage", { chat_id: chat, text });
-  });
+  },
+};
+
+/**
+ * Zamanlanmış dispatch. startDispatch'in davranışı aynen korunur; hata yalnızca
+ * adım adı ve kodla loglanır ve aynen yeniden fırlatılır (başarılı sayılmaz).
+ */
+export async function runScheduled(
+  env: Env,
+  now: Date,
+  deps: ScheduledDeps = LIVE_SCHEDULED,
+): Promise<string[]> {
+  try {
+    const db = await withStep("scheduled.db", async () => deps.database(env));
+    return await withStep("scheduled.dispatch", () => startDispatch(
+      db,
+      deps.fetchFn,
+      env.GITHUB_DISPATCH_TOKEN,
+      now,
+      (text) => withStep("scheduled.notify", () => deps.notify(env, text)),
+    ));
+  } catch (error) {
+    logError({
+      code: errorCode(),
+      step: stepOf(error) ?? "scheduled",
+      error,
+      secrets: envSecrets(env),
+    });
+    throw error;
+  }
 }
 
 async function tellUpdating(
@@ -145,11 +194,21 @@ async function tellUpdating(
       text: UPDATING_TEXT,
     });
   } catch (error) {
-    console.error(JSON.stringify(publicError(error)));
+    logError({
+      code: errorCode(),
+      step: "webhook.updating_notice",
+      error,
+      updateId: update.update_id,
+      secrets: envSecrets(env),
+    });
   }
 }
 
-async function notifyFailure(env: Env, update: Record<string, unknown>): Promise<void> {
+async function notifyFailure(
+  env: Env,
+  update: Record<string, unknown>,
+  code: string,
+): Promise<void> {
   try {
     const token = (env.TELEGRAM_TOKEN ?? "").trim();
     const expected = (env.TELEGRAM_CHAT_ID ?? "").trim();
@@ -158,10 +217,17 @@ async function notifyFailure(env: Env, update: Record<string, unknown>): Promise
     await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ chat_id: chat, text: FAILURE_TEXT }),
+      body: JSON.stringify({ chat_id: chat, text: failureText(code) }),
     });
-  } catch {
+  } catch (error) {
     // Webhook yine 200 döner; Telegram aynı update'i tekrar göndermesin.
+    logError({
+      code,
+      step: "webhook.notify_failure",
+      error,
+      updateId: update.update_id,
+      secrets: envSecrets(env),
+    });
   }
 }
 
@@ -170,11 +236,4 @@ function chatIdOf(update: Record<string, unknown>): number | null {
   const message = (callback?.message ?? update.message) as Record<string, unknown> | undefined;
   const chat = message?.chat as Record<string, unknown> | undefined;
   return typeof chat?.id === "number" ? chat.id : null;
-}
-
-function redact(text: string): string {
-  return text
-    .replace(/\(connection string:[^)]*\)/gi, "(connection string: ***)")
-    .replace(/postgres(?:ql)?(?:\+[a-z0-9]+)?:\/\/\S+/gi, "postgresql://***")
-    .replace(/bot\d+:[A-Za-z0-9_-]+/g, "bot***");
 }

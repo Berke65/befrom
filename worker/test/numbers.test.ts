@@ -256,7 +256,7 @@ describe("her giriş noktası aynı kuralı kullanır", () => {
     await handleUpdate(textUpdate(2, "31 103.800"), b.ctx);
     expect(b.lastText()).toBe("Bunu iki türlü okuyabilirim. 103800 mü, 103,8 mi? Lütfen noktasız (103800) ya da virgülle (103,8) yaz.");
     await handleUpdate(textUpdate(3, "31 103,80"), b.ctx);
-    expect(b.lastText()).toBe("31 lot × 103,80 TL = 3.217,80 TL kaydedeyim mi?");
+    expect(b.lastText()).toBe("31 lot ALARK × 103,80 TL = 3.217,80 TL kaydedeyim mi?");
   });
 
   it("Aslında karar verdim, then a different buy", async () => {
@@ -267,7 +267,7 @@ describe("her giriş noktası aynı kuralı kullanır", () => {
     await handleUpdate(textUpdate(3, "1.250 103,80"), b.ctx);
     expect(b.lastText()).toBe(ASK_1250);
     await handleUpdate(textUpdate(4, "1250 103,80"), b.ctx);
-    expect(b.lastText()).toBe("1250 lot × 103,80 TL = 129.750 TL kaydedeyim mi?");
+    expect(b.lastText()).toBe("1250 lot ALARK × 103,80 TL = 129.750 TL kaydedeyim mi?");
   });
 
   it("nakit ekle and nakit çek", async () => {

@@ -16,7 +16,8 @@ import {
   withinLate,
   withinUndo,
 } from "./flow";
-import { isMenuCommand, MENU_KEYBOARD } from "./menu";
+import { withStep } from "./errors";
+import { displayName, isMenuCommand, MENU_KEYBOARD } from "./menu";
 import {
   CHAT_STATE_SQL,
   DECISION_SQL,
@@ -69,37 +70,73 @@ export async function handleUpdate(
 ): Promise<void> {
   const callback = update.callback_query as Record<string, unknown> | undefined;
   if (callback) {
-    await ctx.telegram("answerCallbackQuery", { callback_query_id: callback.id });
+    await withStep("callback.answer", () => ctx.telegram("answerCallbackQuery", {
+      callback_query_id: callback.id,
+    }));
   }
   const chat = chatOf(update);
   if (chat === null || String(chat) !== ctx.chatId) return;
 
   const updateId = Number(update.update_id);
   if (callback) {
-    await onCallback(callback, updateId, chat, ctx);
+    await withStep(
+      callbackStep(String(callback.data ?? "")),
+      () => onCallback(callback, updateId, chat, ctx),
+    );
     return;
   }
   const message = update.message as Record<string, unknown> | undefined;
   const text = typeof message?.text === "string" ? message.text.trim() : "";
   if (!text) return;
   if (text === "/iptal") {
-    await ctx.db.transaction([clearChat(updateId, chat)]);
-    await ctx.telegram("sendMessage", { chat_id: chat, text: "İşlem iptal edildi." });
-    return;
-  }
-  if (text === "/start" || text.startsWith("/start ") || text.startsWith("/start@")) {
-    await ctx.telegram("sendMessage", {
-      chat_id: chat,
-      text: "Alt menü hazır.",
-      reply_markup: MENU_KEYBOARD,
+    await withStep("command.cancel", async () => {
+      await ctx.db.transaction([clearChat(updateId, chat)]);
+      await ctx.telegram("sendMessage", { chat_id: chat, text: "İşlem iptal edildi." });
     });
     return;
   }
-  if (isMenuCommand(text)) {
-    await showMenu(text, chat, ctx);
+  if (text === "/start" || text.startsWith("/start ") || text.startsWith("/start@")) {
+    await withStep("command.start", () => ctx.telegram("sendMessage", {
+      chat_id: chat,
+      text: "Alt menü hazır.",
+      reply_markup: MENU_KEYBOARD,
+    }));
     return;
   }
-  await onText(text, updateId, chat, ctx);
+  if (isMenuCommand(text)) {
+    await withStep(menuStep(text), () => showMenu(text, chat, ctx));
+    return;
+  }
+  await withStep("text.route", () => onText(text, updateId, chat, ctx));
+}
+
+const DECISION_STEPS: Record<string, string> = {
+  b: "decision.buy",
+  y: "decision.buy",
+  f: "decision.different",
+  s: "decision.skip",
+  u: "decision.undo",
+  l: "decision.late",
+};
+
+/** Log için adım adı: callback verisinden. */
+export function callbackStep(data: string): string {
+  const parsed = parseCallback(data);
+  if (!parsed) return "callback.unknown";
+  if (parsed.kind === "sell") return "trade.sell_start";
+  if (parsed.kind === "detail") return "menu.detail";
+  if (parsed.kind === "manual") return "trade.manual";
+  if (parsed.kind === "today") return "trade.today";
+  if (parsed.kind === "confirm") return parsed.signalId === 0 ? "trade.confirm" : "decision.confirm";
+  return DECISION_STEPS[parsed.code] ?? "decision.unknown";
+}
+
+/** Log için adım adı: alt menü düğmesinden. */
+export function menuStep(text: string): string {
+  if (text === "📊 Portföyüm") return "menu.portfolio";
+  if (text === "👻 Kaçırdıklarım") return "menu.missed";
+  if (text === "📈 Karne") return "menu.report";
+  return "menu.add";
 }
 
 async function onCallback(
@@ -355,6 +392,15 @@ async function onConfirm(
 
 async function onText(text: string, updateId: number, chat: number, ctx: HandlerContext): Promise<void> {
   if (await tryTradeText(text, updateId, chat, ctx)) return;
+  await withStep("decision.text", () => onDecisionText(text, updateId, chat, ctx));
+}
+
+async function onDecisionText(
+  text: string,
+  updateId: number,
+  chat: number,
+  ctx: HandlerContext,
+): Promise<void> {
   const chatRow = await loadChat(ctx.db, chat, ctx.now);
   if (!chatRow || chatRow.state !== "diff_qty" || chatRow.payload.signalId === undefined) return;
   const row = await loadDecision(ctx.db, chatRow.payload.signalId);
@@ -388,7 +434,8 @@ async function onText(text: string, updateId: number, chat: number, ctx: Handler
 
 function summaryText(row: DecisionRow, quantity: string, price: string): string {
   const total = formatTry(lineTotal(quantity, price));
-  return `${formatQuantity(row.assetType, row.symbol, quantity)} × ${formatTry(price)} = ${total} kaydedeyim mi?`;
+  const name = row.assetType === "crypto" ? "" : ` ${displayName(row.symbol, row.assetType)}`;
+  return `${formatQuantity(row.assetType, row.symbol, quantity)}${name} × ${formatTry(price)} = ${total} kaydedeyim mi?`;
 }
 
 function openForChoice(row: DecisionRow, now: Date): boolean {

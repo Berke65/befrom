@@ -41,6 +41,7 @@ import {
   insertTrade,
   saveChat,
 } from "./sql";
+import { withStep } from "./errors";
 import type { Database, HandlerContext } from "./handle";
 
 const TRADE_STATES = new Set([
@@ -128,26 +129,30 @@ export async function tryTradeText(
   chat: number,
   ctx: HandlerContext,
 ): Promise<boolean> {
-  const current = await readChat(ctx.db, chat, ctx.now);
+  const current = await withStep("trade.state", () => readChat(ctx.db, chat, ctx.now));
   if (!current || !isTradeState(current.state)) return false;
   const payload = current.payload;
   if (current.state === "manual_symbol") {
-    await onSymbol(text, payload, updateId, chat, ctx);
+    await withStep("trade.symbol", () => onSymbol(text, payload, updateId, chat, ctx));
     return true;
   }
   if (current.state === "sell_qty" || current.state === "manual_qty") {
-    await onQtyPrice(text, current.state, payload, updateId, chat, ctx);
+    const state = current.state;
+    await withStep("trade.qty", () => onQtyPrice(text, state, payload, updateId, chat, ctx));
     return true;
   }
   if (current.state === "manual_amount") {
-    await onAmount(text, payload, updateId, chat, ctx);
+    await withStep("trade.amount", () => onAmount(text, payload, updateId, chat, ctx));
     return true;
   }
   if (current.state === "manual_date") {
-    await onTypedDate(text, payload, updateId, chat, ctx);
+    await withStep("trade.date", () => onTypedDate(text, payload, updateId, chat, ctx));
     return true;
   }
-  await ctx.telegram("sendMessage", { chat_id: chat, text: "Butona bas veya /iptal yaz." });
+  await withStep("trade.state", () => ctx.telegram("sendMessage", {
+    chat_id: chat,
+    text: "Butona bas veya /iptal yaz.",
+  }));
   return true;
 }
 

@@ -10,6 +10,8 @@ import {
 } from "../src/dispatch";
 import { dueSlots, shouldDispatch, shouldWarnAuth } from "../src/schedule";
 import type { Database } from "../src/handle";
+import { runScheduled, type Env, type ScheduledDeps } from "../src/index";
+import { MARK_DISPATCHED_SQL, SLOT_STATE_SQL } from "../src/sql";
 
 describe("takvim", () => {
   it("lists the Friday evening jobs and keeps Saturday BIST off", () => {
@@ -167,3 +169,187 @@ function claimDb(inserted: string[]): Database {
     transaction: async () => [],
   };
 }
+
+const SCHEDULED_ENV: Env = {
+  DATABASE_URL: "postgresql://user:dbPassw0rd@ep.example.neon.tech/db",
+  TELEGRAM_TOKEN: "123:abcTOKEN",
+  TELEGRAM_CHAT_ID: "1",
+  TELEGRAM_WEBHOOK_SECRET: "hook-secret",
+  GITHUB_DISPATCH_TOKEN: "ghs_scheduledTokenValue1234567890",
+};
+
+function slotDb(log: string[], fail?: Error, clock: { now: Date } = { now: new Date(0) }): Database {
+  const slots = new Map<string, string>();
+  const warnings: string[] = [];
+  return {
+    query: async (text, values) => {
+      if (fail) throw fail;
+      const key = String(values?.[0]);
+      if (text === SLOT_STATE_SQL) {
+        log.push(`state ${key}`);
+        const at = slots.get(key);
+        return at ? [{ status: "dispatched", dispatched_at: at }] : [];
+      }
+      if (text === MARK_DISPATCHED_SQL) {
+        log.push(`mark ${key}`);
+        slots.set(key, clock.now.toISOString());
+        return [];
+      }
+      if (text.includes("DO NOTHING")) {
+        if (warnings.includes(key)) return [];
+        warnings.push(key);
+        return [{ slot_key: key }];
+      }
+      return [];
+    },
+    transaction: async () => [],
+  };
+}
+
+function scheduledDeps(db: Database, fetchFn: typeof fetch, notified: string[]): ScheduledDeps {
+  return {
+    database: () => db,
+    fetchFn,
+    notify: async (_env, text) => {
+      notified.push(text);
+    },
+  };
+}
+
+function captureLogs(): { errors: string[]; restore: () => void } {
+  const errors: string[] = [];
+  const errorSpy = vi.spyOn(console, "error").mockImplementation((line?: unknown) => {
+    errors.push(String(line));
+  });
+  const logSpy = vi.spyOn(console, "log").mockImplementation(() => undefined);
+  return {
+    errors,
+    restore: () => {
+      errorSpy.mockRestore();
+      logSpy.mockRestore();
+    },
+  };
+}
+
+describe("runScheduled: try/catch davranışı değiştirmez", () => {
+  it("returns the same dispatched slots on success and logs nothing", async () => {
+    const log: string[] = [];
+    const notified: string[] = [];
+    const fetchFn = vi.fn(async () => new Response(null, { status: 204 }));
+    const logs = captureLogs();
+    const now = new Date("2026-12-06T06:00:00Z");
+    const sent = await runScheduled(SCHEDULED_ENV, now, scheduledDeps(slotDb(log), fetchFn, notified));
+    logs.restore();
+    expect(sent).toEqual(dueSlots(now).map((item) => item.slot));
+    expect(sent.length).toBeGreaterThan(0);
+    expect(log.filter((line) => line.startsWith("mark"))).toHaveLength(sent.length);
+    expect(notified).toHaveLength(0);
+    expect(logs.errors).toHaveLength(0);
+  });
+
+  it("still sends at most one GitHub warning per day", async () => {
+    const log: string[] = [];
+    const notified: string[] = [];
+    const db = slotDb(log);
+    const fetchFn = vi.fn(async () => new Response("bad credentials", { status: 401 }));
+    const deps = scheduledDeps(db, fetchFn, notified);
+    const logs = captureLogs();
+    await runScheduled(SCHEDULED_ENV, new Date("2026-12-06T06:00:00Z"), deps);
+    await runScheduled(SCHEDULED_ENV, new Date("2026-12-06T18:00:00Z"), deps);
+    expect(notified).toHaveLength(1);
+    await runScheduled(SCHEDULED_ENV, new Date("2026-12-07T06:00:00Z"), deps);
+    logs.restore();
+    expect(notified).toHaveLength(2);
+    expect(notified[0]).toContain("anahtar geçersiz/süresi dolmuş");
+    expect(fetchFn.mock.calls.length).toBeGreaterThanOrEqual(6);
+    expect(logs.errors).toHaveLength(0);
+  });
+
+  it("does not dispatch a slot again within 30 minutes", async () => {
+    const log: string[] = [];
+    const notified: string[] = [];
+    const now = new Date("2026-12-06T06:00:00Z");
+    const clock = { now };
+    const db = slotDb(log, undefined, clock);
+    const fetchFn = vi.fn(async () => new Response(null, { status: 204 }));
+    const deps = scheduledDeps(db, fetchFn, notified);
+    const first = await runScheduled(SCHEDULED_ENV, now, deps);
+    clock.now = new Date(now.getTime() + 10 * 60 * 1000);
+    const second = await runScheduled(SCHEDULED_ENV, clock.now, deps);
+    clock.now = new Date(now.getTime() + 31 * 60 * 1000);
+    const third = await runScheduled(SCHEDULED_ENV, clock.now, deps);
+    expect(first.length).toBeGreaterThan(0);
+    expect(second).toEqual([]);
+    expect(third).toEqual(first);
+  });
+
+  it("rethrows a database error after logging step, Postgres code and E- code", async () => {
+    const failure = Object.assign(new Error("relation \"run_slots\" does not exist"), { code: "42P01" });
+    const notified: string[] = [];
+    const fetchFn = vi.fn(async () => new Response(null, { status: 204 }));
+    const logs = captureLogs();
+    const outcome = runScheduled(
+      SCHEDULED_ENV,
+      new Date("2026-12-06T06:00:00Z"),
+      scheduledDeps(slotDb([], failure), fetchFn, notified),
+    );
+    await expect(outcome).rejects.toBe(failure);
+    logs.restore();
+    expect(fetchFn).not.toHaveBeenCalled();
+    expect(notified).toHaveLength(0);
+    expect(logs.errors).toHaveLength(1);
+    const entry = JSON.parse(logs.errors[0]);
+    expect(entry.step).toBe("scheduled.dispatch");
+    expect(entry.pg_code).toBe("42P01");
+    expect(entry.code).toMatch(/^E-[0-9A-Z]{6}$/);
+  });
+
+  it("keeps the slot lock when GitHub cannot be reached and fails the run", async () => {
+    const log: string[] = [];
+    const notified: string[] = [];
+    const fetchFn = vi.fn(async () => {
+      throw new TypeError("fetch failed Authorization: Bearer ghs_scheduledTokenValue1234567890");
+    });
+    const logs = captureLogs();
+    await expect(runScheduled(
+      SCHEDULED_ENV,
+      new Date("2026-12-06T06:00:00Z"),
+      scheduledDeps(slotDb(log), fetchFn as unknown as typeof fetch, notified),
+    )).rejects.toBeInstanceOf(TypeError);
+    logs.restore();
+    expect(log.slice(0, 2)).toEqual([expect.stringMatching(/^state /), expect.stringMatching(/^mark /)]);
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect(notified).toHaveLength(0);
+    const entry = JSON.parse(logs.errors[0]);
+    expect(entry.step).toBe("scheduled.dispatch");
+    expect(logs.errors.join("\n")).not.toContain("ghs_scheduledTokenValue1234567890");
+  });
+
+  it("names the database step and the notify step", async () => {
+    const logs = captureLogs();
+    const broken: ScheduledDeps = {
+      database: () => {
+        throw new Error("DATABASE_URL yok");
+      },
+      fetchFn: vi.fn(async () => new Response(null, { status: 204 })),
+      notify: async () => undefined,
+    };
+    await expect(runScheduled(SCHEDULED_ENV, new Date("2026-12-06T06:00:00Z"), broken))
+      .rejects.toThrow("DATABASE_URL yok");
+
+    const telegramDown = new Error("Telegram sendMessage 502");
+    const failingNotify: ScheduledDeps = {
+      database: () => slotDb([]),
+      fetchFn: vi.fn(async () => new Response("bad", { status: 401 })),
+      notify: async () => {
+        throw telegramDown;
+      },
+    };
+    await expect(runScheduled(SCHEDULED_ENV, new Date("2026-12-06T06:00:00Z"), failingNotify))
+      .rejects.toBe(telegramDown);
+    logs.restore();
+    const steps = logs.errors.map((line) => JSON.parse(line).step);
+    expect(steps).toEqual(["scheduled.db", "scheduled.notify"]);
+    expect(logs.errors.join("\n")).not.toContain("dbPassw0rd");
+  });
+});
