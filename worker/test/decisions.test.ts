@@ -135,6 +135,24 @@ describe("yetki ve kayıt", () => {
     });
     expect(calls.some((call) => call.body.text === LATER_SALE_TEXT)).toBe(true);
   });
+
+  it("reopens a skipped decision on undo without requiring a transaction", async () => {
+    const { calls, batches, db } = harness(
+      decision({ status: "skipped", decided_at: "2026-12-04T10:00:00Z", transaction_id: null }),
+      { claimed: true, applied: true, blocked: false },
+    );
+    await handleUpdate(callbackUpdate("d:42:u"), {
+      db,
+      chatId: "1",
+      now: NOW,
+      telegram: async (method, body) => { calls.push({ method, body }); },
+    });
+    const query = batches[0][0];
+    expect(query.text).toContain("LEFT JOIN transactions");
+    expect(query.text).toContain("decision.status = 'skipped'");
+    const edit = calls.find((call) => call.method === "editMessageText");
+    expect(edit?.body.text).toBe("Karar geri alındı. Yeniden seç.");
+  });
 });
 
 describe("geç karar ve farklı aldım", () => {

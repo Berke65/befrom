@@ -17,6 +17,7 @@ import {
 } from "./flow";
 import { isMenuCommand, MENU_KEYBOARD } from "./menu";
 import {
+  CHAT_STATE_SQL,
   DECISION_SQL,
   buyDecision,
   claimOnly,
@@ -419,10 +420,7 @@ async function loadDecision(db: Database, signalId: number): Promise<DecisionRow
 }
 
 async function loadChat(db: Database, chatId: number): Promise<{ state: string; payload: ChatPayload } | null> {
-  const [row] = await db.query(
-    "SELECT state, payload, expires_at FROM chat_state WHERE chat_id = $1",
-    [chatId],
-  );
+  const [row] = await db.query(CHAT_STATE_SQL, [chatId]);
   if (!row) return null;
   if (new Date(String(row.expires_at)).getTime() <= Date.now()) return null;
   const payload = typeof row.payload === "string" ? JSON.parse(row.payload) : row.payload;

@@ -8,23 +8,14 @@ import {
   type SlotState,
 } from "./schedule";
 
+import {
+  CLAIM_AUTH_WARNING_SQL,
+  MARK_DISPATCHED_SQL,
+  SLOT_STATE_SQL,
+} from "./sql";
+
 const REPO = "Berke65/befrom";
 const WORKFLOW = "scan.yml";
-
-const MARK_DISPATCHED = `
-INSERT INTO run_slots (slot_key, status, dispatched_at, updated_at)
-VALUES ($1, 'dispatched', now(), now())
-ON CONFLICT (slot_key) DO UPDATE
-SET status = 'dispatched', dispatched_at = now(), updated_at = now()
-WHERE run_slots.status <> 'done'
-`;
-
-const CLAIM_AUTH_WARNING = `
-INSERT INTO run_slots (slot_key, status, dispatched_at, updated_at)
-VALUES ($1, 'done', now(), now())
-ON CONFLICT (slot_key) DO NOTHING
-RETURNING slot_key
-`;
 
 export const MISSING_TOKEN_TEXT = "Worker'da GitHub anahtarı tanımlı değil";
 
@@ -117,12 +108,9 @@ export async function runDueSlots(
   const sent: string[] = [];
   let warning: string | null = null;
   for (const item of dueSlots(now)) {
-    const rows = await db.query(
-      "SELECT status, dispatched_at FROM run_slots WHERE slot_key = $1",
-      [item.slot],
-    );
+    const rows = await db.query(SLOT_STATE_SQL, [item.slot]);
     if (!shouldDispatch(slotState(rows), now, item.final)) continue;
-    await db.query(MARK_DISPATCHED, [item.slot]);
+    await db.query(MARK_DISPATCHED_SQL, [item.slot]);
     const result = await dispatchOnceWithRetry(fetchFn, token, item);
     sent.push(item.slot);
     const text = githubFailureText(result.status, result.body, token);
@@ -135,7 +123,7 @@ export async function runDueSlots(
 }
 
 export async function claimAuthWarning(db: Database, now: Date): Promise<boolean> {
-  const rows = await db.query(CLAIM_AUTH_WARNING, [authWarningSlot(now)]);
+  const rows = await db.query(CLAIM_AUTH_WARNING_SQL, [authWarningSlot(now)]);
   return rows.length > 0;
 }
 

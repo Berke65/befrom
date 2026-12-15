@@ -3,13 +3,47 @@ export interface Query {
   values: unknown[];
 }
 
+export interface SqlCatalogEntry {
+  name: string;
+  query: Query;
+}
+
 const CLAIM = `
 WITH claimed AS (
     INSERT INTO processed_updates (update_id)
-    VALUES ($1)
+    VALUES ($1::bigint)
     ON CONFLICT DO NOTHING
     RETURNING update_id
 )`;
+
+export const REVISION_SQL = "SELECT version_num FROM alembic_version";
+
+export const CHAT_STATE_SQL = `
+SELECT state, payload, expires_at
+FROM chat_state
+WHERE chat_id = $1::bigint
+`;
+
+export const SLOT_STATE_SQL = `
+SELECT status, dispatched_at
+FROM run_slots
+WHERE slot_key = $1::text
+`;
+
+export const MARK_DISPATCHED_SQL = `
+INSERT INTO run_slots (slot_key, status, dispatched_at, updated_at)
+VALUES ($1::text, 'dispatched', now(), now())
+ON CONFLICT (slot_key) DO UPDATE
+SET status = 'dispatched', dispatched_at = now(), updated_at = now()
+WHERE run_slots.status <> 'done'
+`;
+
+export const CLAIM_AUTH_WARNING_SQL = `
+INSERT INTO run_slots (slot_key, status, dispatched_at, updated_at)
+VALUES ($1::text, 'done', now(), now())
+ON CONFLICT (slot_key) DO NOTHING
+RETURNING slot_key
+`;
 
 export function claimOnly(updateId: number): Query {
   return {
@@ -38,13 +72,13 @@ inserted AS (
         tx_type, asset_id, quantity, price, fee, tx_date, signal_id, source
     )
     SELECT
-        'buy', $2, $3, $4, 0,
+        'buy', $2::bigint, $3::numeric, $4::numeric, 0,
         (timezone('Europe/Istanbul', now()))::date,
-        $5, 'button'
+        $5::bigint, 'button'
     WHERE EXISTS (SELECT 1 FROM claimed)
       AND EXISTS (
           SELECT 1 FROM signal_decisions
-          WHERE signal_id = $5
+          WHERE signal_id = $5::bigint
             AND status IN ('pending', 'expired')
             AND (status = 'pending' OR decided_at > now() - interval '7 days')
       )
@@ -52,18 +86,18 @@ inserted AS (
 ),
 updated AS (
     UPDATE signal_decisions AS decision
-    SET status = $6,
-        quantity = $3,
-        price = $4,
+    SET status = $6::varchar(24),
+        quantity = $3::numeric,
+        price = $4::numeric,
         decided_at = now(),
         transaction_id = inserted.id
     FROM inserted
-    WHERE decision.signal_id = $5
+    WHERE decision.signal_id = $5::bigint
     RETURNING decision.signal_id
 ),
 cleared AS (
     DELETE FROM chat_state
-    WHERE chat_id = $7
+    WHERE chat_id = $7::bigint
       AND EXISTS (SELECT 1 FROM updated)
     RETURNING chat_id
 )
@@ -93,7 +127,7 @@ updated AS (
         price = NULL,
         decided_at = now(),
         transaction_id = NULL
-    WHERE signal_id = $2
+    WHERE signal_id = $2::bigint
       AND status IN ('pending', 'expired')
       AND (status = 'pending' OR decided_at > now() - interval '7 days')
       AND EXISTS (SELECT 1 FROM claimed)
@@ -101,7 +135,7 @@ updated AS (
 ),
 cleared AS (
     DELETE FROM chat_state
-    WHERE chat_id = $3
+    WHERE chat_id = $3::bigint
       AND EXISTS (SELECT 1 FROM updated)
     RETURNING chat_id
 )
@@ -116,30 +150,46 @@ SELECT
 export function undoDecision(updateId: number, signalId: number): Query {
   return {
     text: `${CLAIM},
-buy AS (
-    SELECT trade.id, trade.asset_id, trade.tx_date, trade.created_at
+target AS (
+    SELECT
+        decision.signal_id,
+        decision.status,
+        decision.transaction_id,
+        trade.asset_id,
+        trade.tx_date,
+        trade.created_at
     FROM signal_decisions AS decision
-    JOIN transactions AS trade ON trade.id = decision.transaction_id
-    WHERE decision.signal_id = $2
-      AND decision.status IN ('bought', 'bought_different')
+    LEFT JOIN transactions AS trade
+      ON trade.id = decision.transaction_id
+     AND trade.is_cancelled = false
+    WHERE decision.signal_id = $2::bigint
       AND decision.decided_at > now() - interval '24 hours'
+      AND (
+          decision.status = 'skipped'
+          OR (
+              decision.status IN ('bought', 'bought_different')
+              AND trade.id IS NOT NULL
+          )
+      )
       AND EXISTS (SELECT 1 FROM claimed)
 ),
 blocked AS (
     SELECT 1
-    FROM buy
+    FROM target
     JOIN transactions AS sell
-      ON sell.asset_id = buy.asset_id
+      ON sell.asset_id = target.asset_id
      AND sell.tx_type = 'sell'
      AND sell.is_cancelled = false
      AND (sell.tx_date, sell.created_at, sell.id)
-         > (buy.tx_date, buy.created_at, buy.id)
+         > (target.tx_date, target.created_at, target.transaction_id)
+    WHERE target.status IN ('bought', 'bought_different')
 ),
 undone AS (
     UPDATE transactions AS trade
     SET is_cancelled = true
-    FROM buy
-    WHERE trade.id = buy.id
+    FROM target
+    WHERE trade.id = target.transaction_id
+      AND target.status IN ('bought', 'bought_different')
       AND NOT EXISTS (SELECT 1 FROM blocked)
     RETURNING trade.id
 ),
@@ -150,8 +200,13 @@ reopened AS (
         price = NULL,
         decided_at = NULL,
         transaction_id = NULL
-    WHERE decision.signal_id = $2
-      AND EXISTS (SELECT 1 FROM undone)
+    FROM target
+    WHERE decision.signal_id = target.signal_id
+      AND NOT EXISTS (SELECT 1 FROM blocked)
+      AND (
+          target.status = 'skipped'
+          OR EXISTS (SELECT 1 FROM undone)
+      )
     RETURNING decision.signal_id
 )
 SELECT
@@ -172,7 +227,7 @@ export function saveChat(input: {
     text: `${CLAIM},
 saved AS (
     INSERT INTO chat_state (chat_id, state, payload, expires_at)
-    SELECT $2, $3, $4::jsonb, now() + interval '10 minutes'
+    SELECT $2::bigint, $3::varchar(32), $4::jsonb, now() + interval '10 minutes'
     WHERE EXISTS (SELECT 1 FROM claimed)
     ON CONFLICT (chat_id) DO UPDATE
     SET state = EXCLUDED.state,
@@ -193,7 +248,7 @@ export function clearChat(updateId: number, chatId: number): Query {
     text: `${CLAIM},
 removed AS (
     DELETE FROM chat_state
-    WHERE chat_id = $2
+    WHERE chat_id = $2::bigint
       AND EXISTS (SELECT 1 FROM claimed)
     RETURNING chat_id
 )
@@ -233,7 +288,7 @@ SELECT
 FROM signal_decisions AS d
 JOIN signals AS s ON s.id = d.signal_id
 JOIN assets AS a ON a.id = s.asset_id
-WHERE d.signal_id = $1
+WHERE d.signal_id = $1::bigint
 `;
 
 export const POSITIONS_SQL = `
@@ -260,13 +315,13 @@ SELECT
     asset_type,
     quantity::text AS quantity
 FROM v_positions
-WHERE asset_id = $1
+WHERE asset_id = $1::bigint
 `;
 
 export const HELD_SQL = `
 SELECT quantity::text AS quantity
 FROM v_positions
-WHERE asset_id = $1
+WHERE asset_id = $1::bigint
 `;
 
 export const MISSED_LIST_SQL = `
@@ -297,7 +352,7 @@ SELECT
     max_close::text AS max_close,
     hit_stop
 FROM v_missed_signals
-WHERE signal_id = $1
+WHERE signal_id = $1::bigint
 `;
 
 export const REPORT_SQL = `
@@ -310,17 +365,17 @@ SELECT id, symbol, asset_type::text AS asset_type
 FROM assets
 WHERE is_active
   AND (
-      upper(symbol) = upper($1)
-      OR upper(replace(symbol, '.IS', '')) = upper($1)
-      OR upper(split_part(symbol, '/', 1)) = upper($1)
+      upper(symbol) = upper($1::text)
+      OR upper(replace(symbol, '.IS', '')) = upper($1::text)
+      OR upper(split_part(symbol, '/', 1)) = upper($1::text)
       OR ($2::boolean AND asset_type = 'commodity')
-      OR symbol ILIKE '%' || $1 || '%'
+      OR symbol ILIKE '%' || $1::text || '%'
   )
 ORDER BY
     CASE
-        WHEN upper(symbol) = upper($1) THEN 0
-        WHEN upper(replace(symbol, '.IS', '')) = upper($1) THEN 1
-        WHEN upper(split_part(symbol, '/', 1)) = upper($1) THEN 2
+        WHEN upper(symbol) = upper($1::text) THEN 0
+        WHEN upper(replace(symbol, '.IS', '')) = upper($1::text) THEN 1
+        WHEN upper(split_part(symbol, '/', 1)) = upper($1::text) THEN 2
         WHEN $2::boolean AND asset_type = 'commodity' THEN 1
         ELSE 3
     END,
@@ -341,7 +396,7 @@ export function insertTrade(input: {
   return {
     text: `${CLAIM},
 held AS (
-    SELECT COALESCE((SELECT quantity FROM v_positions WHERE asset_id = $3), 0) AS quantity
+    SELECT COALESCE((SELECT quantity FROM v_positions WHERE asset_id = $3::bigint), 0) AS quantity
 ),
 available_cash AS (
     SELECT (SELECT cash FROM v_cash) AS amount
@@ -351,14 +406,14 @@ inserted AS (
         tx_type, asset_id, quantity, price, fee, tx_date, signal_id, source
     )
     SELECT
-        $2, $3, $4::numeric, $5::numeric, 0, $6::date, NULL, 'manual'
+        $2::text, $3::bigint, $4::numeric, $5::numeric, 0, $6::date, NULL, 'manual'
     WHERE EXISTS (SELECT 1 FROM claimed)
       AND (
-          $2 <> 'sell'
+          $2::text <> 'sell'
           OR (SELECT quantity FROM held) >= $4::numeric
       )
       AND (
-          $2 <> 'buy'
+          $2::text <> 'buy'
           OR $8::boolean
           OR (SELECT amount FROM available_cash) IS NULL
           OR (SELECT amount FROM available_cash) >= $4::numeric * $5::numeric
@@ -367,7 +422,7 @@ inserted AS (
 ),
 cleared AS (
     DELETE FROM chat_state
-    WHERE chat_id = $7
+    WHERE chat_id = $7::bigint
       AND EXISTS (SELECT 1 FROM claimed)
     RETURNING chat_id
 )
@@ -377,8 +432,8 @@ SELECT
     CASE
         WHEN NOT EXISTS (SELECT 1 FROM claimed) THEN NULL
         WHEN EXISTS (SELECT 1 FROM inserted) THEN NULL
-        WHEN $2 = 'sell' AND (SELECT quantity FROM held) < $4::numeric THEN 'oversell'
-        WHEN $2 = 'buy'
+        WHEN $2::text = 'sell' AND (SELECT quantity FROM held) < $4::numeric THEN 'oversell'
+        WHEN $2::text = 'buy'
              AND NOT $8::boolean
              AND (SELECT amount FROM available_cash) IS NOT NULL
              AND (SELECT amount FROM available_cash) < $4::numeric * $5::numeric THEN 'cash'
@@ -395,4 +450,61 @@ SELECT
       input.force,
     ],
   };
+}
+
+export function workerSqlCatalog(): SqlCatalogEntry[] {
+  return [
+    { name: "REVISION_SQL", query: { text: REVISION_SQL, values: [] } },
+    { name: "CHAT_STATE_SQL", query: { text: CHAT_STATE_SQL, values: [1] } },
+    { name: "SLOT_STATE_SQL", query: { text: SLOT_STATE_SQL, values: ["bist 2026-12-15 18:30"] } },
+    { name: "MARK_DISPATCHED_SQL", query: { text: MARK_DISPATCHED_SQL, values: ["bist 2026-12-15 18:30"] } },
+    { name: "CLAIM_AUTH_WARNING_SQL", query: { text: CLAIM_AUTH_WARNING_SQL, values: ["github-auth 2026-12-15"] } },
+    { name: "claimOnly", query: claimOnly(1) },
+    {
+      name: "buyDecision",
+      query: buyDecision({
+        updateId: 1,
+        assetId: 1,
+        quantity: "10",
+        price: "50",
+        signalId: 1,
+        status: "bought",
+        chatId: 1,
+      }),
+    },
+    { name: "skipDecision", query: skipDecision(1, 1, 1) },
+    { name: "undoDecision", query: undoDecision(1, 1) },
+    {
+      name: "saveChat",
+      query: saveChat({
+        updateId: 1,
+        chatId: 1,
+        state: "manual_amount",
+        payload: { kind: "deposit" },
+      }),
+    },
+    { name: "clearChat", query: clearChat(1, 1) },
+    { name: "DECISION_SQL", query: { text: DECISION_SQL, values: [1] } },
+    { name: "POSITIONS_SQL", query: { text: POSITIONS_SQL, values: [] } },
+    { name: "CASH_SQL", query: { text: CASH_SQL, values: [] } },
+    { name: "POSITION_SQL", query: { text: POSITION_SQL, values: [1] } },
+    { name: "HELD_SQL", query: { text: HELD_SQL, values: [1] } },
+    { name: "MISSED_LIST_SQL", query: { text: MISSED_LIST_SQL, values: [] } },
+    { name: "MISSED_DETAIL_SQL", query: { text: MISSED_DETAIL_SQL, values: [1] } },
+    { name: "REPORT_SQL", query: { text: REPORT_SQL, values: [] } },
+    { name: "ASSET_SEARCH_SQL", query: { text: ASSET_SEARCH_SQL, values: ["AHGAZ", false] } },
+    {
+      name: "insertTrade",
+      query: insertTrade({
+        updateId: 1,
+        txType: "deposit",
+        assetId: null,
+        quantity: "13000",
+        price: "1",
+        txDate: "2026-12-15",
+        chatId: 1,
+        force: false,
+      }),
+    },
+  ];
 }

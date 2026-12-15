@@ -2,6 +2,7 @@ import { neon, type NeonQueryFunction } from "@neondatabase/serverless";
 import { handleUpdate, type Database } from "./handle";
 import { startDispatch } from "./dispatch";
 import { EXPECTED_REVISION, UPDATING_TEXT } from "./revision";
+import { REVISION_SQL } from "./sql";
 
 export interface Env {
   DATABASE_URL: string;
@@ -48,7 +49,7 @@ export default {
       update = (await request.json()) as Record<string, unknown>;
       const token = (env.TELEGRAM_TOKEN ?? "").trim();
       const db = neonDatabase(neon(workerDatabaseUrl(env.DATABASE_URL)));
-      const revisions = await db.query("SELECT version_num FROM alembic_version");
+      const revisions = await db.query(REVISION_SQL);
       if (!revisionIsCurrent(revisions, EXPECTED_REVISION)) {
         await tellUpdating(token, env, update);
         return new Response("ok");
