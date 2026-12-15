@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - "worker/**"
+      - "alembic/**"
       - ".github/workflows/deploy_worker.yml"
 
 concurrency:
@@ -16,10 +17,18 @@ permissions:
   contents: read
 
 jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+    with:
+      sha: ${{ github.sha }}
+
   deploy:
+    needs: verify
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
 
       - uses: actions/setup-python@v7
         with:
