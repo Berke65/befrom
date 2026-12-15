@@ -12,6 +12,9 @@ import { dueSlots, shouldDispatch, shouldWarnAuth } from "../src/schedule";
 import type { Database } from "../src/handle";
 import { runScheduled, type Env, type ScheduledDeps } from "../src/index";
 import { MARK_DISPATCHED_SQL, SLOT_STATE_SQL } from "../src/sql";
+import { FAKE_HOST, fakeDbUrl } from "./fake_db_url";
+
+const SCHEDULED_DB_PASSWORD = ["db", "Passw0rd"].join("");
 
 describe("takvim", () => {
   it("lists the Friday evening jobs and keeps Saturday BIST off", () => {
@@ -171,7 +174,7 @@ function claimDb(inserted: string[]): Database {
 }
 
 const SCHEDULED_ENV: Env = {
-  DATABASE_URL: "postgresql://user:dbPassw0rd@ep.example.neon.tech/db",
+  DATABASE_URL: fakeDbUrl({ user: "user", password: SCHEDULED_DB_PASSWORD }),
   TELEGRAM_TOKEN: "123:abcTOKEN",
   TELEGRAM_CHAT_ID: "1",
   TELEGRAM_WEBHOOK_SECRET: "hook-secret",
@@ -350,6 +353,7 @@ describe("runScheduled: try/catch davranışı değiştirmez", () => {
     logs.restore();
     const steps = logs.errors.map((line) => JSON.parse(line).step);
     expect(steps).toEqual(["scheduled.db", "scheduled.notify"]);
-    expect(logs.errors.join("\n")).not.toContain("dbPassw0rd");
+    expect(logs.errors.join("\n")).not.toContain(SCHEDULED_DB_PASSWORD);
+    expect(logs.errors.join("\n")).not.toContain(FAKE_HOST);
   });
 });

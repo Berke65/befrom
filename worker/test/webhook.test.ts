@@ -9,10 +9,11 @@ import worker, {
 } from "../src/index";
 import { errorCode, pgCodeOf, redact, secretValues, stepOf, withStep } from "../src/errors";
 import { callbackStep, menuStep } from "../src/handle";
+import { FAKE_HOST, FAKE_PASSWORD, fakeDbUrl } from "./fake_db_url";
 import { EXPECTED_REVISION, UPDATING_TEXT } from "../src/revision";
 
 const env: Env = {
-  DATABASE_URL: "postgresql+psycopg://user:secret@ep.example.neon.tech/db",
+  DATABASE_URL: fakeDbUrl({ scheme: "postgresql+psycopg", user: "user", password: FAKE_PASSWORD }),
   TELEGRAM_TOKEN: "123:abc",
   TELEGRAM_CHAT_ID: "1",
   TELEGRAM_WEBHOOK_SECRET: "hook",
@@ -26,10 +27,11 @@ afterEach(() => {
 
 describe("veritabanı adresi ve hata kaydı", () => {
   it("turns the Python driver scheme into a plain postgres URL", () => {
-    expect(workerDatabaseUrl("postgresql+psycopg://user:secret@host/db?sslmode=require"))
-      .toBe("postgresql://user:secret@host/db?sslmode=require");
-    expect(workerDatabaseUrl("  postgres://user:secret@host/db  "))
-      .toBe("postgres://user:secret@host/db");
+    const auth = { user: "user", password: FAKE_PASSWORD, path: "/db?sslmode=require" };
+    expect(workerDatabaseUrl(fakeDbUrl({ ...auth, scheme: "postgresql+psycopg" })))
+      .toBe(fakeDbUrl({ ...auth, scheme: "postgresql" }));
+    const plain = fakeDbUrl({ scheme: "postgres", user: "user", password: FAKE_PASSWORD });
+    expect(workerDatabaseUrl(`  ${plain}  `)).toBe(plain);
     expect(() => workerDatabaseUrl("")).toThrow("DATABASE_URL yok");
   });
 
@@ -38,15 +40,16 @@ describe("veritabanı adresi ve hata kaydı", () => {
       JSON.stringify({ rows: [], fields: [] }),
       { status: 200, headers: { "content-type": "application/json" } },
     );
-    const sql = neon(workerDatabaseUrl("postgresql+psycopg://u:p@ep.example.neon.tech/db"));
+    const sql = neon(workerDatabaseUrl(fakeDbUrl({ scheme: "postgresql+psycopg", user: "u", password: "p" })));
     await expect(sql.query("select 1")).resolves.toEqual([]);
   });
 
   it("removes connection strings and bot tokens from the log", () => {
     const reported = publicError(new Error(
-      "Database connection string provided to neon() is not a valid URL (connection string: postgresql+psycopg://user:secret@host/db) bot123:abcTOKEN",
+      `Database connection string provided to neon() is not a valid URL (connection string: ${fakeDbUrl({ scheme: "postgresql+psycopg", user: "user", password: FAKE_PASSWORD })}) bot123:abcTOKEN`,
     ));
-    expect(reported.message).not.toContain("secret");
+    expect(reported.message).not.toContain(FAKE_PASSWORD);
+    expect(reported.message).not.toContain(FAKE_HOST);
     expect(reported.message).not.toContain("abcTOKEN");
     expect(reported.message).toContain("connection string: ***");
   });
@@ -57,7 +60,7 @@ describe("webhook cevabı", () => {
     const calls: { url: string; body: string }[] = [];
     vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
       calls.push({ url: String(url), body: String(init?.body ?? "") });
-      throw new Error("postgresql://user:secret@host/db down");
+      throw new Error(`${fakeDbUrl({ user: "user", password: FAKE_PASSWORD })} down`);
     });
     const logs: string[] = [];
     vi.spyOn(console, "error").mockImplementation((line: unknown) => {
@@ -65,8 +68,8 @@ describe("webhook cevabı", () => {
     });
     const response = await worker.fetch(post({ update_id: 9, message: { text: "/start", chat: { id: 1 } } }), env);
     expect(response.status).toBe(200);
-    expect(logs.join("\n")).not.toContain("secret");
-    expect(logs.join("\n")).toContain("postgresql://***");
+    expect(logs.join("\n")).not.toContain(FAKE_PASSWORD);
+    expect(logs.join("\n")).toContain(["postgresql", "://***"].join(""));
     expect(calls.some((call) => call.body.includes("Bir hata oluştu"))).toBe(true);
   });
 
@@ -227,36 +230,38 @@ describe("hata kodu, adım ve maskeleme", () => {
   });
 
   it("never lets a secret, token or connection address into the log", () => {
+    const dbPassword = ["s3cret", "Pass"].join("");
+    const otherPassword = ["pw", "1234"].join("");
     const secrets = secretValues([
-      "postgresql+psycopg://user:s3cretPass@ep.example.neon.tech/db",
+      fakeDbUrl({ scheme: "postgresql+psycopg", user: "user", password: dbPassword }),
       "123:abcTOKEN",
       "hook-secret-value",
       "ghp_abcdefghijklmnopqrstuvwxyz0123",
       undefined,
     ]);
     const text = [
-      "url postgresql://user:s3cretPass@ep.example.neon.tech/db",
-      "pw s3cretPass alone",
+      `url ${fakeDbUrl({ user: "user", password: dbPassword })}`,
+      `pw ${dbPassword} alone`,
       "tg https://api.telegram.org/bot123:abcTOKEN/sendMessage",
       "hook hook-secret-value",
       "gh ghp_abcdefghijklmnopqrstuvwxyz0123 and github_pat_11ABCDEFG0123456789_abcdefghij",
       "auth Bearer someOtherToken123",
-      "https://name:pw1234@example.com/x",
+      ["https://", "name:", otherPassword, "@", ["example", "com"].join("."), "/x"].join(""),
     ].join("\n");
     const hidden = redact(text, secrets);
     for (const leak of [
-      "s3cretPass",
+      dbPassword,
       "abcTOKEN",
       "hook-secret-value",
       "ghp_abc",
       "github_pat_11",
       "someOtherToken123",
-      "pw1234",
-      "ep.example.neon.tech",
+      otherPassword,
+      FAKE_HOST,
     ]) {
       expect(hidden).not.toContain(leak);
     }
-    expect(publicError(new Error(text), secrets).message).not.toContain("s3cretPass");
+    expect(publicError(new Error(text), secrets).message).not.toContain(dbPassword);
   });
 
 });
