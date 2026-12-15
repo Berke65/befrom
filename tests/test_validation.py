@@ -1,12 +1,13 @@
 """Fiyat, tarih ve sıçrama kontrolleri."""
 
-from datetime import date, datetime
+import statistics
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from src.config import TIMEZONE
 from src.data.types import Candle
-from src.validation.calendar import add_sessions, session_date
-from src.validation.quality import describe, inspect_candles
+from src.validation.calendar import add_sessions, is_session_day, session_date
+from src.validation.quality import describe, inspect_candles, silver_jump_limit
 
 
 def _candle(day: date, close: str, open_: str | None = None) -> Candle:
@@ -132,3 +133,47 @@ def test_silver_holiday_gap_uses_volatility_instead_of_eight_percent() -> None:
         now=datetime(next_day.year, next_day.month, next_day.day, 19, 0, tzinfo=TIMEZONE),
     )
     assert any(issue.issue_type == "suspicious_move" for issue in adjacent)
+
+
+def _sessions_until(last: date, count: int) -> list[date]:
+    days: list[date] = []
+    day = last
+    while len(days) < count:
+        if is_session_day(day):
+            days.append(day)
+        day -= timedelta(days=1)
+    return list(reversed(days))
+
+
+def _alternating(days: list[date], up: str, down: str) -> list[Candle]:
+    price = Decimal("100")
+    candles = []
+    for step, day in enumerate(days):
+        candles.append(_candle(day, format(price, "f")))
+        price *= Decimal(up) if step % 2 == 0 else Decimal(down)
+    return candles
+
+
+def test_silver_gap_limit_never_drops_below_eight_percent_on_27_11_2026() -> None:
+    history = _alternating(_sessions_until(date(2026, 11, 25), 21), "1.034", "0.966")
+    last = history[-1]
+    candles = [*history, _candle(date(2026, 11, 27), format(last.close * Decimal("1.06"), "f"))]
+    window = history[-21:]
+    returns = [right.close / left.close - 1 for left, right in zip(window, window[1:], strict=False)]
+    old_limit = statistics.stdev(returns) * Decimal(2).sqrt()
+    assert Decimal("0.04") < old_limit < Decimal("0.06")
+    assert silver_jump_limit(candles, len(candles) - 1) == Decimal("0.08")
+    now = datetime(2026, 11, 27, 19, 0, tzinfo=TIMEZONE)
+    issues = inspect_candles(candles, asset_type="commodity", now=now)
+    assert [issue for issue in issues if issue.issue_type == "suspicious_move"] == []
+
+
+def test_silver_gap_limit_is_at_least_eight_percent_for_any_volatility() -> None:
+    for up, down in [("1.001", "0.999"), ("1.01", "0.99"), ("1.03", "0.97"), ("1.06", "0.94")]:
+        history = _alternating(_sessions_until(date(2026, 11, 25), 21), up, down)
+        for gap in (2, 3, 4, 10, 15):
+            jumped = history[-1].date + timedelta(days=gap)
+            candles = [*history, _candle(jumped, format(history[-1].close, "f"))]
+            assert silver_jump_limit(candles, len(candles) - 1) >= Decimal("0.08")
+    short = [_candle(date(2026, 11, 25), "100"), _candle(date(2026, 11, 30), "100")]
+    assert silver_jump_limit(short, 1) == Decimal("0.08")

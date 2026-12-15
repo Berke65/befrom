@@ -37,7 +37,11 @@ def _jump_limit(asset_type: str) -> Decimal:
 
 
 def silver_jump_limit(candles: list[Candle], index: int) -> Decimal:
-    """Ardışık seansta sınır %8'dir. Tatil boşluğunda 20 günlük oynaklık gün sayısıyla büyür."""
+    """Ardışık seansta sınır %8'dir. Tatil boşluğunda 20 günlük oynaklık gün sayısıyla büyür.
+
+    Boşlukta sınır = max(%8, std × √takvim günü); std hesaplanamazsa %8. Sınır %8'in
+    altına hiç düşmez (27.11.2026'da std × √2 = %4,96 idi).
+    """
     previous = candles[index - 1]
     current = candles[index]
     if current.date <= add_sessions(previous.date, 1):
@@ -46,7 +50,7 @@ def silver_jump_limit(candles: list[Candle], index: int) -> Decimal:
     volatility = _return_stdev(candles[:index])
     if volatility is None or gap_days <= 0:
         return SILVER_JUMP_LIMIT
-    return volatility * gap_days.sqrt()
+    return max(SILVER_JUMP_LIMIT, volatility * gap_days.sqrt())
 
 
 def _return_stdev(candles: list[Candle]) -> Decimal | None:

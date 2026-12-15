@@ -83,13 +83,59 @@ def parse_observations(payload: object) -> list[tuple[date, Decimal]]:
     return found
 
 
-def _fetch(path: str, key: str) -> object:
+def _snippet(text: str, key: str) -> str:
+    """Hata gövdesinin ilk 200 karakteri; anahtar geçerse gizlenir."""
+    hidden = text.replace(key, "***") if key else text
+    return " ".join(hidden.split())[:200]
+
+
+def _fetch(path: str, key: str, *, kind: str, span: str = "-") -> object:
+    """İstek ve cevabı teşhis için loglar. Anahtar değeri hiçbir satıra yazılmaz."""
+    logger.info(
+        "EVDS istek tür=%s seri=%s aralık=%s key başlığı=%s",
+        kind,
+        SERIES,
+        span,
+        "var" if key else "yok",
+    )
     request = urllib.request.Request(
         f"{_BASE}/{path}",
         headers={"key": key, "User-Agent": "befrom"},
     )
-    with urllib.request.urlopen(request, timeout=20) as response:
-        return json.loads(response.read().decode("utf-8"))
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            status = getattr(response, "status", None)
+            headers = getattr(response, "headers", None)
+            content_type = headers.get("Content-Type", "") if headers is not None else ""
+            text = response.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as exc:
+        try:
+            body = exc.read().decode("utf-8", errors="replace")
+        except Exception:
+            body = ""
+        logger.info(
+            "EVDS hata tür=%s durum=%s gövde=%s", kind, exc.code, _snippet(body, key)
+        )
+        raise
+    try:
+        payload = json.loads(text)
+    except json.JSONDecodeError:
+        logger.info(
+            "EVDS cevap JSON değil tür=%s durum=%s içerik=%s gövde=%s",
+            kind,
+            status,
+            content_type,
+            _snippet(text, key),
+        )
+        raise
+    logger.info(
+        "EVDS cevap tür=%s durum=%s içerik=%s satır=%s",
+        kind,
+        status,
+        content_type,
+        len(_items(payload)),
+    )
+    return payload
 
 
 def refresh_deposit(repo, today: date) -> str | None:
@@ -97,22 +143,25 @@ def refresh_deposit(repo, today: date) -> str | None:
     del today
     key = os.environ.get("EVDS_API_KEY", "").strip()
     if not key:
-        logger.info("EVDS anahtarı yok")
+        logger.info("EVDS anahtarı yok (key başlığı=yok)")
         return NOTICE
+    start, end = "01-01-2024", "01-01-2999"
     try:
-        meta = _fetch(f"serieList/type=json&code={SERIES}", key)
+        meta = _fetch(f"serieList/type=json&code={SERIES}", key, kind="serieList")
         name, frequency = describe_series(meta)
         logger.info("EVDS seri %s ad=%s frekans=%s", SERIES, name, frequency)
         if not series_accepted(name, frequency):
             logger.info("EVDS seri doğrulanamadı, oran yazılmadı")
             return NOTICE
         payload = _fetch(
-            f"series={SERIES}&startDate=01-01-2024&endDate=01-01-2999&type=json",
+            f"series={SERIES}&startDate={start}&endDate={end}&type=json",
             key,
+            kind="series",
+            span=f"{start}..{end}",
         )
         rows = parse_observations(payload)
         if not rows:
-            logger.info("EVDS seri boş")
+            logger.info("EVDS seri boş (ham satır=%s, okunan=0)", len(_items(payload)))
             return NOTICE
         repo.replace_rates(SERIES, rows)
         logger.info("EVDS gözlem sayısı %s", len(rows))

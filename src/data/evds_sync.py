@@ -9,9 +9,11 @@ from src.config import TIMEZONE
 from src.data.evds import SERIES, refresh_deposit
 from src.db.repository import Repository
 from src.db.session import get_session_factory
+from src.logging_setup import setup_logging
 
 
 def main() -> int:
+    setup_logging()
     session = get_session_factory()()
     try:
         notice = refresh_deposit(Repository(session), datetime.now(TIMEZONE).date())

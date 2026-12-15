@@ -150,3 +150,48 @@ def test_first_seen_close_and_volume_stay_on_update() -> None:
     repo.upsert_prices(asset.id, [_candle(day, "10", "8", "14", "15")])
     assert repo.first_seen[(asset.id, day)] == (Decimal("11"), Decimal("100"))
     assert repo.get_prices(asset.id)[0].close == Decimal("14")
+
+
+def _ahgaz_candles() -> list[Candle]:
+    """AHGAZ benzeri: 03.12 sinyal günü kapanışı 46,24; 04.12 açılışı farklı."""
+    return [
+        _candle(date(2026, 12, 2), "45.90", "45.50", "46.00", "46.30"),
+        _candle(date(2026, 12, 3), "46.00", "45.80", "46.24", "46.50"),
+        _candle(date(2026, 12, 4), "46.80", "46.40", "47.10", "47.30"),
+        _candle(date(2026, 12, 7), "47.20", "46.90", "47.50", "47.80"),
+    ]
+
+
+def test_entry_is_the_next_candles_open_not_the_signal_days_close() -> None:
+    state = _state(signal_date=date(2026, 12, 3), stop_price=Decimal("44"))
+    updated = advance(state, _ahgaz_candles())
+    assert updated.entry_date == date(2026, 12, 4)
+    assert updated.entry_price == Decimal("46.80")
+    assert updated.entry_price != Decimal("46.24")
+    reordered = advance(state, list(reversed(_ahgaz_candles())))
+    assert reordered.entry_price == Decimal("46.80")
+
+
+def test_sync_stores_the_next_open_as_the_shadow_entry() -> None:
+    repo = MemoryRepository()
+    asset = repo.add_asset(symbol="AHGAZ.IS", name="AHGAZ", asset_type=AssetType.stock)
+    repo.upsert_prices(asset.id, _ahgaz_candles()[:2])
+    repo.create_signal(
+        asset_id=asset.id,
+        signal_date=date(2026, 12, 3),
+        price=Decimal("46.24"),
+        total_score=Decimal("1"),
+        triggered_rules=[],
+        indicators_snapshot={},
+        suggested_amount_try=Decimal("3236.80"),
+        suggested_quantity=Decimal("70"),
+        suggested_stop_price=Decimal("44"),
+    )
+    waiting = sync_shadow(repo, date(2026, 12, 3))
+    assert waiting[0].status == "waiting_entry"
+    assert waiting[0].entry_price is None
+    repo.upsert_prices(asset.id, _ahgaz_candles()[2:])
+    opened = sync_shadow(repo, date(2026, 12, 7))
+    assert opened[0].status == "open"
+    assert opened[0].entry_date == date(2026, 12, 4)
+    assert opened[0].entry_price == Decimal("46.80")

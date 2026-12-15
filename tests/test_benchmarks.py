@@ -1,6 +1,8 @@
 """Kıyas seçimi, stopaj ve EVDS erişimi yokken taramanın sürmesi."""
 
+import io
 import json
+import logging
 import subprocess
 import sys
 import urllib.error
@@ -103,6 +105,121 @@ def test_a_mismatched_series_is_not_stored(monkeypatch) -> None:
     repo = MemoryRepository()
     assert refresh_deposit(repo, date(2026, 12, 12)) == NOTICE
     assert repo.rates == []
+
+
+KEY = "gizli-anahtar-123"
+
+
+class _Response:
+    def __init__(self, body: bytes, status: int = 200, content_type: str = "application/json"):
+        self._body = body
+        self.status = status
+        self.headers = {"Content-Type": content_type}
+
+    def read(self) -> bytes:
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args) -> bool:
+        return False
+
+
+def _evds_logs(caplog) -> str:
+    return "\n".join(record.getMessage() for record in caplog.records)
+
+
+def test_evds_http_error_logs_status_and_body_but_never_the_key(monkeypatch, caplog) -> None:
+    caplog.set_level(logging.INFO, logger="src.data.evds")
+    body = f"<html><body>Access denied from your location. key={KEY}</body></html>".encode()
+
+    def _refuse(request, **_kwargs):
+        raise urllib.error.HTTPError(request.full_url, 403, "Forbidden", {}, io.BytesIO(body))
+
+    monkeypatch.setenv("EVDS_API_KEY", KEY)
+    monkeypatch.setattr("src.data.evds.urllib.request.urlopen", _refuse)
+    repo = MemoryRepository()
+    assert refresh_deposit(repo, date(2026, 12, 15)) == NOTICE
+    logs = _evds_logs(caplog)
+    assert "tür=serieList seri=TP.TRY.MT01" in logs
+    assert "key başlığı=var" in logs
+    assert "durum=403" in logs
+    assert "Access denied from your location" in logs
+    assert KEY not in logs
+    assert repo.rates == []
+
+
+def test_evds_non_json_answer_logs_status_and_content_type(monkeypatch, caplog) -> None:
+    caplog.set_level(logging.INFO, logger="src.data.evds")
+    monkeypatch.setenv("EVDS_API_KEY", KEY)
+    monkeypatch.setattr(
+        "src.data.evds.urllib.request.urlopen",
+        lambda *_args, **_kwargs: _Response(b"<html>bakim</html>", content_type="text/html"),
+    )
+    assert refresh_deposit(MemoryRepository(), date(2026, 12, 15)) == NOTICE
+    logs = _evds_logs(caplog)
+    assert "JSON değil" in logs
+    assert "durum=200" in logs
+    assert "içerik=text/html" in logs
+    assert "<html>bakim</html>" in logs
+
+
+def test_evds_success_logs_series_name_frequency_range_and_rows(monkeypatch, caplog) -> None:
+    caplog.set_level(logging.INFO, logger="src.data.evds")
+    meta = json.dumps([{
+        "SERIE_CODE": "TP.TRY.MT01",
+        "SERIE_NAME": "1 Aya Kadar Vadeli TL Mevduat Faizi",
+        "FREQUENCY_STR": "Haftalık",
+    }]).encode()
+    data = json.dumps({"items": [
+        {"Tarih": "05-12-2026", "TP_TRY_MT01": "45.10"},
+        {"Tarih": "12-12-2026", "TP_TRY_MT01": "44.90"},
+    ]}).encode()
+    answers = [_Response(meta), _Response(data)]
+    monkeypatch.setenv("EVDS_API_KEY", KEY)
+    monkeypatch.setattr(
+        "src.data.evds.urllib.request.urlopen", lambda *_args, **_kwargs: answers.pop(0)
+    )
+    repo = MemoryRepository()
+    assert refresh_deposit(repo, date(2026, 12, 15)) is None
+    logs = _evds_logs(caplog)
+    assert "ad=1 Aya Kadar Vadeli TL Mevduat Faizi frekans=Haftalık" in logs
+    assert "tür=series seri=TP.TRY.MT01 aralık=01-01-2024..01-01-2999" in logs
+    assert "tür=series durum=200 içerik=application/json satır=2" in logs
+    assert "gözlem sayısı 2" in logs
+    assert KEY not in logs
+    assert len(repo.rates) == 2
+
+
+def test_evds_without_a_key_says_the_header_is_missing(monkeypatch, caplog) -> None:
+    caplog.set_level(logging.INFO, logger="src.data.evds")
+    monkeypatch.delenv("EVDS_API_KEY", raising=False)
+    assert refresh_deposit(MemoryRepository(), date(2026, 12, 15)) == NOTICE
+    assert "key başlığı=yok" in _evds_logs(caplog)
+
+
+def test_evds_sync_turns_logging_on(monkeypatch) -> None:
+    from src.data import evds_sync
+
+    calls: list[str] = []
+
+    class _Session:
+        def commit(self) -> None:
+            calls.append("commit")
+
+        def rollback(self) -> None:
+            calls.append("rollback")
+
+        def close(self) -> None:
+            calls.append("close")
+
+    monkeypatch.setattr(evds_sync, "setup_logging", lambda: calls.append("logging"))
+    monkeypatch.setattr(evds_sync, "get_session_factory", lambda: _Session)
+    monkeypatch.setattr(evds_sync, "Repository", lambda session: session)
+    monkeypatch.setattr(evds_sync, "refresh_deposit", lambda repo, today: NOTICE)
+    assert evds_sync.main() == 0
+    assert calls[0] == "logging"
 
 
 def _row(symbol: str, asset_id: int, day: date) -> Eligible:
