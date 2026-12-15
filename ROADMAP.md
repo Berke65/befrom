@@ -88,18 +88,24 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       karşılaştırılacak (volume_spike etkileniyor mu)
 
 ### 1. tur düzeltmeleri (2. turdan önce)
-- [ ] Gümüş eşiği: boşlukta sınır = max(%8, std × √gün); şu an %8'in
-      altına düşebiliyor (27.11.2026'da %4,96) + test
+- [x] Gümüş eşiği: boşlukta sınır = max(%8, std × √gün); şu an %8'in
+      altına düşebiliyor (27.11.2026'da %4,96) + test (a9b7464)
 - [ ] EVDS teşhisi: loga HTTP durum kodu, seri adı, frekans, satır sayısı
-      (anahtar asla loglanmaz); "veri_yok" nedenini bul ve düzelt
-- [ ] AHGAZ gölge girişi: 04.12 açılışı 03.12 kapanışıyla (46,24) aynı;
-      tesadüf mü, kod kapanışı mı alıyor
+      (anahtar asla loglanmaz); "veri_yok" nedenini bul ve düzelt. Teşhis
+      logu eklendi (a9b7464); neden loglardan okunacak.
+- [x] AHGAZ gölge girişi: Kod doğru: giriş sonraki mumun açılışı (a9b7464
+      testi). Yahoo'da 04.12 açılışı 46,24 ve 03.12 kapanışına eşit (04.12
+      low da 46,24); veri tesadüfü. ALARK/BRSAN girişleri açılışla doldu
+      (103,40 / 660,50). Kaçırdıklarım'ın sinyal fiyatını göstermesi 2. turda
+      düzelecek.
 - [x] Stopaj %17,5 teyit edildi (15.12.2026; 6 aya kadar vadeli TL mevduat,
       Temmuz 2025'ten beri). 11444 sayılı kararın kapsamı kaynaklarda çelişkili;
       oranın %15'e indirilmesi gündemde. Ocak 2027 başında yeniden kontrol;
       değişirse settings.deposit_withholding güncellenir.
-- [ ] 10-11.12 eksik BIST mumları dolduruldu mu; ALARK/BRSAN gölge girişi
-      10.12 açılışıyla doldu mu (dolmadıysa düzelt)
+- [x] 10-11.12 eksik BIST mumları: 08-15.12 her işlem gününde 101 hisse mumu
+      var. 10-11.12 akşam koşuları test hatasıyla düşmüştü (14154b4); 11.12
+      bist slotu 'dispatched' durumunda kaldı, son deneme saati geçtiği için
+      zararsız.
 
 ## Faz 2C: Güvenlik ağı (2. turdan önce)
 - [ ] Haftalık pg_dump, BACKUP_PASSPHRASE ile gpg şifreli, Actions
