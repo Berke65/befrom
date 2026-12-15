@@ -4,13 +4,14 @@ Kişisel, orta vadeli (1-4 hafta) yatırım fırsatı tarayıcısı. İlk 4-8 ha
 gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 
 ## Sıradaki adımlar (15.12.2026 itibarıyla)
-1. Faz 2A düzeltmesi (3 dilim) ve uçtan uca Telegram testi
+1. Faz 2A düzeltmesi (3 dilim) ve uçtan uca Telegram testi: tamamlandı (15.12)
 2. Faz 2B 1. tur düzeltmeleri
 3. Faz 2C yedekleme (2. turun migration'larından ÖNCE)
 4. Faz 2B 2. tur (takip bloğu, portföy kâr/zarar, kaçırdıklarım, detay,
    stop, haftalık karne); ~21.12 mum karşılaştırması
 5. İzleme sürer; Faz 3 geriye dönük test; 4-8 hafta sonunda gerçek para kararı
 6. 06.03.2027'den önce WORKER_GITHUB_TOKEN yenileme
+7. Ocak 2027 başı: stopaj oranı kontrolü
 
 ## Faz 1: Tarama, kayıt, sonuç ölçme ✅
 - [x] BIST 100 + gram gümüş + 10 kripto günlük mum taraması
@@ -56,13 +57,14 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 - [x] Expired sinyalde 7 gün "Aslında karar verdim"
 - [x] Alt menü: Portföyüm | Kaçırdıklarım | Karne | İşlem ekle
 - [x] Ortalama maliyet (komisyon dahil), fazla satış reddi, tutarsızlık uyarısı
-- [ ] Düzeltme (15.12'de bulundu): işlem onayında SQL tip hatası
+- [x] Düzeltme (15.12'de bulundu): işlem onayında SQL tip hatası
       (insertTrade $2; nakit/alış/satış hepsi düşüyordu), Almadım sonrası
       Kararı değiştir, sayı yazımı kuralı (nokta binlik, virgül ondalık,
       belirsizde sor), Worker sorgularının CI'da gerçek Postgres'te PREPARE
       testi, hata koduyla görünür hata kaydı; 3 dilim, migration yok
-- [ ] Uçtan uca Telegram testi (nakit ekle, karar, kararı değiştir,
-      fazla satış, Kaçırdıklarım, Karne; butonlar 1-2 sn)
+      (b48989c, b02ace8, 5582271 (deploy kapısı), 5cfb24a, aedcbd4, 40c7fdf)
+- [x] Uçtan uca Telegram testi (nakit ekle, karar, kararı değiştir,
+      fazla satış, Kaçırdıklarım, Karne; butonlar 1-2 sn) (15.12.2026, geçti)
 - [ ] Neon tablolarını gözle kontrol
 
 ## Faz 2B 1. tur: gölge, kıyas, gümüş eşiği, bütçe
@@ -92,7 +94,10 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       (anahtar asla loglanmaz); "veri_yok" nedenini bul ve düzelt
 - [ ] AHGAZ gölge girişi: 04.12 açılışı 03.12 kapanışıyla (46,24) aynı;
       tesadüf mü, kod kapanışı mı alıyor
-- [ ] Stopaj %17,5 ve kaynakları (CB Kararı 10041, 11444) resmi metinden teyit
+- [x] Stopaj %17,5 teyit edildi (15.12.2026; 6 aya kadar vadeli TL mevduat,
+      Temmuz 2025'ten beri). 11444 sayılı kararın kapsamı kaynaklarda çelişkili;
+      oranın %15'e indirilmesi gündemde. Ocak 2027 başında yeniden kontrol;
+      değişirse settings.deposit_withholding güncellenir.
 - [ ] 10-11.12 eksik BIST mumları dolduruldu mu; ALARK/BRSAN gölge girişi
       10.12 açılışıyla doldu mu (dolmadıysa düzelt)
 
@@ -126,6 +131,8 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       HC_PING_REPORT): tutma oranı, ortalama getiri, kıyaslar, en iyi/en kötü,
       kural bazında başarı, senin seçimlerin vs sistem, 50 sonuç altında
       güvenilmezlik uyarısı
+- [ ] Menüdeki Karne cevapsız kalıp süresi dolan sinyalleri 'Almadın' sayıyor;
+      'Süresi doldu' ayrı satır olsun (15.12 testinde görüldü)
 - [ ] View değişiklikleri geriye uyumlu: önce sütun ekle, Worker okur, eski
       sütun sonraki dilimde silinir; migration ve Worker aynı commit
 
@@ -163,6 +170,8 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 - Günde bir kez sınırlı uyarılar aynı gündeki yeni hataları gizler;
   şüphede Cloudflare Logs'a bak.
 - GitGuardian repoyu izliyor, açık kalsın.
+- Worker hataları kullanıcıya E-XXXXXX koduyla gösterilir; Cloudflare Logs'ta bu kodla aranır.
+- Test sabitlerinde bağlantı adresleri parçalardan kurulur (GitGuardian); host .invalid.
 - Çalışma düzeni: plan → kontrol → onay → dilim dilim commit, her dilimde
   push + CI yeşil. Sormadan geçici workflow veya tek seferlik canlı iş yok.
 - İleride (gelir olursa): küçük VPS, KAP/haber analizi için AI API,
