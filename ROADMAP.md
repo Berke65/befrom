@@ -3,15 +3,28 @@
 Kişisel, orta vadeli (1-4 hafta) yatırım fırsatı tarayıcısı. İlk 4-8 hafta
 gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 
+## Temel kurallar
+- **Gerçek para kuralı:** Komisyon dahil hesapta hem rastgele portföyü hem
+  net mevduatı (stopaj sonrası) yenen bir tablo görülmeden gerçek para
+  kullanılmaz. Başlanırsa küçük tutarla başlanır.
+- **Kural değişikliği:** 50-100 sonuç birikmeden puanlama kuralları
+  değiştirilmez. 3-5 kötü sonuçtan sonra kuralları kurcalamak sistemi şansa
+  göre ayarlamak demektir.
+- **Tek ölçüm tanımı:** Tüm getiri hesapları Faz 2B 2. turdaki tek ölçüm
+  tanımıyla yapılır; "50-100 sonuç" ve Faz 3 karşılaştırmaları bununla sayılır.
+
 ## Sıradaki adımlar (16.12.2026 itibarıyla)
 1. Faz 2A düzeltmesi (3 dilim) ve uçtan uca Telegram testi: tamamlandı (15.12)
 2. Faz 2B 1. tur düzeltmeleri: tamamlandı, yalnız EVDS canlı teyidi kaldı (16.12 09:00 logu)
 3. Faz 2C yedekleme: tamamlandı (15.12)
 4. Faz 2B 2. tur (takip bloğu, portföy kâr/zarar, kaçırdıklarım, detay,
    stop, haftalık karne); ~21.12 mum karşılaştırması
-5. İzleme sürer; Faz 3 geriye dönük test; 4-8 hafta sonunda gerçek para kararı
-6. 06.03.2027'den önce WORKER_GITHUB_TOKEN yenileme
-7. Ocak 2027 başı: stopaj oranı kontrolü
+5. Faz 3 geriye dönük test (öne alındı, 2B 2. turdan hemen sonra)
+6. İzleme sürer; 4-8 hafta sonunda gerçek para kararı (Temel kurallar'daki
+   gerçek para kuralına bağlı)
+7. 06.03.2027'den önce WORKER_GITHUB_TOKEN yenileme (o tarihte doluyor)
+8. Ocak 2027 başı: mevduat stopaj oranı kontrolü
+   (settings.deposit_withholding, şu an %17,5)
 
 ## Faz 1: Tarama, kayıt, sonuç ölçme ✅
 - [x] BIST 100 + gram gümüş + 10 kripto günlük mum taraması
@@ -125,6 +138,18 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       befrom_restore veritabanı)
 
 ## Faz 2B 2. tur: takip, kaçırdıklarım, stop, karne
+- [ ] İlk dilim, TEK ÖLÇÜM TANIMI: tüm getiri hesaplarında giriş fiyatı
+      sinyal günü kapanışı değil, gölge portföydeki gibi sinyal mumundan
+      sonraki mumun AÇILIŞIDIR; çıkış/stop gölge kuralıyla (gap'te açılış,
+      değilse low stopa değdiyse stop); komisyon düşülür. Kapsam:
+      Kaçırdıklarım, sinyal detayı, takip bloğu VE evaluate'in "Sonuç Özeti"
+      mesajı (5/10/20 işlem günü getiri, en yüksek/en düşük,
+      Başarılı/Başarısız). Bulgu: 16.12 Sonuç Özeti'nde ALARK -%1,16 ve BRSAN
+      %2,64; sinyal günü kapanışı (103,80 / 662,00) bazlı. Açılış bazlı
+      (103,40 / 660,50) olsa yaklaşık -%0,77 ve %2,88 çıkardı. Kodda teyit
+      edildi (19.12): runner.py evaluate'i measure()'a Decimal(signal.price)
+      veriyor; komisyon ve stop yok, kıyas da sinyal günü kapanışından.
+      "50-100 sonuç" kuralı ve Faz 3 karşılaştırmaları bu tek tanımla sayılır.
 - [ ] Takip bloğu: her tarama mesajının altında (BIST taramasında hisse ve
       gümüş, kripto taramasında kripto) gölgede açık olan her sinyal için:
       sembol, öneri tarihi, önerilen fiyat, giriş (ertesi mum açılışı), son
@@ -161,13 +186,18 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 
 ## Faz 3: Öğrenme
 - [ ] Geriye dönük test (backtesting.py / vectorbt), komisyon dahil,
-      eğitim/test ayrımı, hayatta kalan yanılgısı notu (2B bitince öne alınabilir)
+      eğitim/test ayrımı, hayatta kalan yanılgısı notu. ÖNE ALINDI: Faz 2B
+      2. turdan hemen sonra. Gerekçe: 2 yıllık günlük veri mevcut; kuralların
+      rastgele portföy ve net mevduat karşısında açıkça kötü olup olmadığını
+      aylarca beklemeden görmek. Sonuçlar iyimser okunur, kesin kanıt
+      sayılmaz (aşırı uyum, hayatta kalma yanlılığı, gerçek dışı dolum).
 - [ ] Tüm sinyallerin sonuçlarıyla kural ağırlıkları (kullanıcı kararları
-      etkilemez), 50-100 sonuç olmadan değişmez
+      etkilemez), 50-100 sonuç olmadan değişmez (gerekçe: Temel kurallar)
 - [ ] Sonra: kullanıcı tercihlerinden öğrenme
 - [ ] İleride: scikit-learn / LightGBM
 - [ ] Aday piyasa havası verileri (EVDS): TCMB faiz kararı günleri, yabancı
-      yatırımcı haftalık hisse alım-satımı. Kural olarak eklenmez; 50-100
+      yatırımcı haftalık hisse alım-satımı vb. Puanlamaya kural olarak
+      eklenmez; 50-100
       sinyal sonucu birikince etkisi ölçülür, anlamlıysa ağırlık/filtre olarak
       değerlendirilir.
 
