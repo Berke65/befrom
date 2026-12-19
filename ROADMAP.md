@@ -19,12 +19,14 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
   sayımları YALNIZ is_final=true satırları sayar; 5/10 (kripto 7/14) satırları
   ara bilgidir.
 
-## Sıradaki adımlar (16.12.2026 itibarıyla)
+## Sıradaki adımlar (19.12.2026 itibarıyla)
 1. Faz 2A düzeltmesi (3 dilim) ve uçtan uca Telegram testi: tamamlandı (15.12)
 2. Faz 2B 1. tur düzeltmeleri: tamamlandı, yalnız EVDS canlı teyidi kaldı (16.12 09:00 logu)
 3. Faz 2C yedekleme: tamamlandı (15.12)
-4. Faz 2B 2. tur (takip bloğu, portföy kâr/zarar, kaçırdıklarım, detay,
-   stop, haftalık karne); ~21.12 mum karşılaştırması
+4. Faz 2B 2. tur, dilim sırası: a1 ✅ → a2 ✅ → fiyat ölçeği → c (Portföyüm
+   fiyat tarihi) → b (takip bloğu) → f (USD/TRY çapraz kontrol) → e (haftalık
+   karne) → d (stop uyarıları) → g (eski view temizliği); ~21.12 mum
+   karşılaştırması
 5. Faz 3 geriye dönük test (öne alındı, 2B 2. turdan hemen sonra)
 6. İzleme sürer; 4-8 hafta sonunda gerçek para kararı (Temel kurallar'daki
    gerçek para kuralına bağlı)
@@ -144,8 +146,10 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       befrom_restore veritabanı)
 
 ## Faz 2B 2. tur: takip, kaçırdıklarım, stop, karne
-- [ ] İlk dilim, TEK ÖLÇÜM TANIMI (a1 commit edildi, push bekliyor; a2 Worker
-      tarafı sırada): tüm getiri hesaplarında giriş fiyatı
+- [x] İlk dilim, TEK ÖLÇÜM TANIMI. a1 ✅ tamamlandı (19.12, 0a2bd84; CI Test
+      #53 ve deploy Worker #15 yeşil, canlıda 0009_measure). a2 ✅ tamamlandı
+      (19.12, bu commit): Kaçırdıklarım, Detay ve Karne v_signal_tracking /
+      v_signal_report'tan okur. Tanım: tüm getiri hesaplarında giriş fiyatı
       sinyal günü kapanışı değil, gölge portföydeki gibi sinyal mumundan
       sonraki mumun AÇILIŞIDIR; çıkış/stop gölge kuralıyla (gap'te açılış,
       değilse low stopa değdiyse stop); komisyon düşülür. Kapsam:
@@ -178,9 +182,11 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 - [ ] Portföyüm: her pozisyonda son kapanışla güncel değer, gerçekleşmemiş
       kâr/zarar TL ve %, toplam portföy değeri ve nakit; fiyatın tarihi yazılır
       (anlık değil, günlük kapanış)
-- [ ] Kaçırdıklarım: "alsaydın +X TL (%Y)", stop olur muydu, toplam
-      (giriş = sonraki mumun açılışı, stop low ile ve gap kuralıyla)
-- [ ] Sinyal detayı: giriş, bugün, en yüksek/en düşük, stop durumu, kıyaslar
+- [x] Kaçırdıklarım: "alsaydın +X TL (%Y)", stop olur muydu, toplam
+      (giriş = sonraki mumun açılışı, stop low ile ve gap kuralıyla); komisyon
+      dahil, süresi dolanlar "süresi doldu" etiketiyle (a2, bu commit)
+- [x] Sinyal detayı: giriş, bugün, en yüksek/en düşük, stop durumu, kıyaslar
+      (a2, bu commit)
 - [ ] Stop uyarıları butonlu, yalnız gerçekten tutulan pozisyonlar için:
       [Sattım] gerçek pozisyonu kapatır (gölgeye dokunmaz), fiyat/lot sorar;
       [Tutuyorum] o günün uyarısını kapatır; aynı uyarı günde bir kez
@@ -192,10 +198,30 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 - [ ] Reel getiri: EVDS'den TÜFE (aylık) çekilir; karnede sonuçlar
       enflasyondan arındırılmış olarak da gösterilir (mevduat kıyasının
       tamamlayıcısı).
-- [ ] Menüdeki Karne cevapsız kalıp süresi dolan sinyalleri 'Almadın' sayıyor;
-      'Süresi doldu' ayrı satır olsun (15.12 testinde görüldü)
+- [x] Menüdeki Karne: Aldın / Almadın / Süresi doldu / Cevapsız ayrı satırlar
+      (a2, bu commit)
+- [x] Bulgu (19.12): AHGAZ (signal_id 1, 03.12) karar özelliğinden (0004,
+      04.12 00:21) önce yazıldığı için karar satırı hiç yoktu; v_signal_report
+      signal_decisions'tan saydığı için Karne'de hiç görünmüyordu (a1'de
+      anlam değişmedi, view metni 0005 ile birebir). Düzeltme (a2, bu commit):
+      evaluate her koşuda karar satırı olmayan sinyale pending açar, ardından
+      mevcut süre kuralı uygular (AHGAZ → Süresi doldu); idempotent, sayısı
+      run_logs.notes'a yazılır.
+- [ ] Fiyat ölçeği (a2'den sonraki dilim; plan ayrıca gelecek): Yahoo
+      yf.download(auto_adjust=True) temettü/bedelsiz sonrası 2 yıllık geçmişi
+      geriye dönük ölçekler; upsert_prices her koşuda eski mumların üzerine
+      yazar. Mutlak saklanan fiyatlar (signals.price/stop, kapanmış gölge ve
+      rastgele satırları, signal_results) eski ölçekte kalır; açık gölgede
+      giriş yeni ölçeğe geçip stop eski ölçekte kalır → sahte stop/kâr-zarar.
+      Onaylı yaklaşım: ölçekten bağımsız yürüyüş (stop sinyal günü kapanışına
+      oran; referans her koşuda güncel mumlardan; yürüyüşler ve sonuçlar
+      yeniden hesaplanır; ölçek değişimi data_quality_issues'a). AHGAZ 18.12
+      düşüşü gerçek taban, ölçek sorunu değil (19.12 teyit). Gerçek portföy
+      etkilenmez.
 - [ ] View değişiklikleri geriye uyumlu: önce sütun ekle, Worker okur, eski
-      sütun sonraki dilimde silinir; migration ve Worker aynı commit
+      sütun sonraki dilimde silinir; migration ve Worker aynı commit. a2'den
+      sonra Worker v_missed_signals'ı ve v_signal_report.unanswered'ı okumuyor;
+      ikisi g dilimiyle silinecek (signal_outcomes silinmez, arşiv).
 - [ ] TCMB resmi USD/TRY kuru (EVDS) ile Yahoo USDTRY=X çapraz kontrolü; fark
       eşiği aşarsa veri uyarısı (dolar ve gram altın kıyası için). Eşik %2,
       yalnız uyarı, gümüş sinyali engellenmez; hafta sonu/tatilde en son

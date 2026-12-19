@@ -228,6 +228,26 @@ class Repository:
         table = SignalDecision.__table__
         self.session.execute(pg_insert(table).values(signal_id=signal_id, status="pending"))
 
+    def ensure_decisions(self) -> list[int]:
+        """Karar satırı olmayan sinyale pending satırı açar (karar özelliği öncesi
+        sinyaller, örn. 03.12 AHGAZ). Süre kuralı sonra Python'da uygulanır.
+        Yalnız eksik satırı ekler; ikinci çağrı bir şey yapmaz."""
+        rows = self.session.execute(
+            text(
+                """
+                INSERT INTO signal_decisions (signal_id, status)
+                SELECT s.id, 'pending'
+                FROM signals s
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM signal_decisions d WHERE d.signal_id = s.id
+                )
+                ON CONFLICT (signal_id) DO NOTHING
+                RETURNING signal_id
+                """
+            )
+        ).scalars().all()
+        return sorted(int(value) for value in rows)
+
     def set_decision_message(self, signal_id: int, message_id: int) -> None:
         decision = self.session.get(SignalDecision, signal_id)
         if decision is not None:

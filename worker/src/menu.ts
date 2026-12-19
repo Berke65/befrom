@@ -30,14 +30,64 @@ export interface PositionRow {
   unrealizedPnlPct: string | null;
 }
 
+/** Kaçırılan sinyal: tek ölçüm tanımıyla, Python'un yazdığı gölge alanları. */
 export interface MissedRow {
   signalId: number;
   symbol: string;
   assetType: string;
   signalDate: string;
-  missedPnl: string | null;
-  missedPnlPct: string | null;
-  hitStop: boolean;
+  decisionStatus: string;
+  shadowStatus: string | null;
+  exitReason: string | null;
+  exitDate: string | null;
+  netPnl: string | null;
+  netPct: string | null;
+  stopDistancePct: string | null;
+}
+
+export interface DetailRow {
+  signalId: number;
+  symbol: string;
+  assetType: string;
+  decisionStatus: string;
+  signalDate: string;
+  signalPrice: string;
+  stopPrice: string;
+  shadowStatus: string | null;
+  entryDate: string | null;
+  entryPrice: string | null;
+  exitDate: string | null;
+  exitReason: string | null;
+  markDate: string | null;
+  markPrice: string | null;
+  maxHigh: string | null;
+  minLow: string | null;
+  feeRate: string | null;
+  netPct: string | null;
+  netPnl: string | null;
+  benchmarkPct: string | null;
+  stopDistancePct: string | null;
+}
+
+export const COMMISSION_NOTE = "komisyon dahil";
+
+const BENCHMARK_LABELS: Record<string, string> = {
+  stock: "BIST 100",
+  crypto: "BTC",
+  commodity: "Dolar",
+};
+
+export function decisionLabel(status: string): string {
+  if (status === "expired") return "süresi doldu";
+  if (status === "skipped") return "almadın";
+  if (status === "pending") return "cevapsız";
+  return "aldın";
+}
+
+function exitLabel(reason: string | null): string {
+  if (reason === "stop") return "stop oldu";
+  if (reason === "gap") return "stop oldu (boşlukla açılış)";
+  return "vade doldu";
 }
 
 export function displayName(symbol: string, assetType: string): string {
@@ -121,19 +171,28 @@ export function sellKeyboard(rows: PositionRow[]) {
 
 export function missedLine(row: MissedRow): string {
   const name = displayName(row.symbol, row.assetType);
-  const when = shortDay(row.signalDate);
-  if (row.missedPnl === null || row.missedPnlPct === null) {
-    return `#${row.signalId} ${name} (${when}) → son fiyat yok`;
+  const head = `#${row.signalId} ${name} (${shortDay(row.signalDate)}, ${decisionLabel(row.decisionStatus)})`;
+  if (row.shadowStatus === null || row.shadowStatus === "waiting_entry") {
+    return `${head} → giriş bekleniyor`;
   }
-  const mark = row.hitStop ? "🔴 stop olurdu" : Number(row.missedPnl) < 0 ? "🔴" : "🟢";
-  return `#${row.signalId} ${name} (${when}) → alsaydın şu an ${formatSignedMoney(row.missedPnl)} (${formatPct(row.missedPnlPct)}) ${mark}`;
+  if (row.netPnl === null || row.netPct === null) return `${head} → son fiyat yok`;
+  const amount = `${formatSignedMoney(row.netPnl)} (${formatPct(row.netPct)})`;
+  if (row.shadowStatus === "closed") {
+    const when = row.exitDate === null ? "" : ` ${shortDay(row.exitDate)}`;
+    const mark = row.exitReason === "horizon" && Number(row.netPnl) >= 0 ? "🟢" : "🔴";
+    return `${head} → ${exitLabel(row.exitReason)}${when}: alsaydın ${amount} ${mark}`;
+  }
+  const mark = Number(row.netPnl) < 0 ? "🔴" : "🟢";
+  const distance = row.stopDistancePct === null ? "" : ` · stopa ${formatPct(row.stopDistancePct)}`;
+  return `${head} → alsaydın şu an ${amount} ${mark}${distance}`;
 }
 
 export function missedText(rows: MissedRow[], totalCount: number, totalPnl: string | null): string {
   if (totalCount === 0) return "Kaçırılan sinyal yok.";
-  const lines = ["👻 Kaçırdıklarım", ...rows.map(missedLine)];
+  const lines = [`👻 Kaçırdıklarım (${COMMISSION_NOTE})`, ...rows.map(missedLine)];
   if (totalCount > rows.length) lines.push(`Son ${rows.length} tanesi gösteriliyor.`);
   lines.push(`Toplam: ${totalPnl === null ? "fiyat yok" : formatSignedMoney(totalPnl)}`);
+  lines.push("Giriş sinyalden sonraki mumun açılışı; stop kuralı uygulanır.");
   return lines.join("\n");
 }
 
@@ -149,34 +208,62 @@ export function detailKeyboard(rows: MissedRow[]) {
   return { inline_keyboard };
 }
 
-export function detailText(row: {
-  signalId: number;
-  symbol: string;
-  assetType: string;
-  entryPrice: string | null;
-  lastClose: string | null;
-  maxClose: string | null;
-  minClose: string | null;
-  hitStop: boolean;
-}): string {
-  const price = (value: string | null) => (value === null ? "yok" : formatMoney(value));
-  return [
-    `#${row.signalId} ${displayName(row.symbol, row.assetType)}`,
-    `Giriş: ${price(row.entryPrice)}`,
-    `Bugün: ${price(row.lastClose)}`,
-    `En yüksek: ${price(row.maxClose)}`,
-    `En düşük: ${price(row.minClose)}`,
-    `Stop: ${row.hitStop ? "olurdu" : "olmadı"}`,
-  ].join("\n");
+function feeText(feeRate: string | null): string {
+  if (feeRate === null) return COMMISSION_NOTE;
+  return `${COMMISSION_NOTE}, tek yön ${formatPct(String(Number(feeRate) * 100))}`;
 }
 
-export function reportText(total: number, bought: number, skipped: number, unanswered: number): string {
+export function detailText(row: DetailRow): string {
+  const lines = [
+    `#${row.signalId} ${displayName(row.symbol, row.assetType)} · ${decisionLabel(row.decisionStatus)}`,
+    `Önerilen: ${formatMoney(row.signalPrice)} (${shortDay(row.signalDate)} kapanışı)`,
+  ];
+  if (row.entryPrice === null || row.entryDate === null) {
+    lines.push("Giriş: bekleniyor (sinyalden sonraki mumun açılışı)");
+    lines.push(`Stop: ${formatMoney(row.stopPrice)}`);
+    return lines.join("\n");
+  }
+  lines.push(`Giriş: ${formatMoney(row.entryPrice)} (${shortDay(row.entryDate)} açılışı)`);
+  const closed = row.shadowStatus === "closed";
+  if (row.markPrice !== null && row.markDate !== null) {
+    lines.push(closed
+      ? `Çıkış: ${formatMoney(row.markPrice)} (${exitLabel(row.exitReason)}, ${shortDay(row.markDate)})`
+      : `Bugün: ${formatMoney(row.markPrice)} (${shortDay(row.markDate)} kapanışı)`);
+  } else {
+    lines.push("Bugün: son fiyat yok");
+  }
+  if (row.maxHigh !== null && row.minLow !== null) {
+    lines.push(`En yüksek: ${formatMoney(row.maxHigh)} · En düşük: ${formatMoney(row.minLow)}`);
+  }
+  if (closed) {
+    lines.push(`Stop: ${formatMoney(row.stopPrice)} · ${row.exitReason === "horizon" ? "olmadı" : "oldu"}`);
+  } else {
+    const distance = row.stopDistancePct === null ? "" : ` · stopa ${formatPct(row.stopDistancePct)}`;
+    lines.push(`Stop: ${formatMoney(row.stopPrice)} · olmadı${distance}`);
+  }
+  if (row.netPnl !== null && row.netPct !== null) {
+    lines.push(`Alsaydın: ${formatSignedMoney(row.netPnl)} (${formatPct(row.netPct)}), ${feeText(row.feeRate)}`);
+  }
+  const label = BENCHMARK_LABELS[row.assetType] ?? "Kıyas";
+  lines.push(`Kıyas (${label}, aynı dönem): ${row.benchmarkPct === null ? "yok" : formatPct(row.benchmarkPct)}`);
+  return lines.join("\n");
+}
+
+export function reportText(input: {
+  total: number;
+  bought: number;
+  skipped: number;
+  expired: number;
+  pending: number;
+}): string {
   return [
-    "Haftalık karne Faz 2B'de geliyor",
-    `Sinyal: ${total}`,
-    `Aldın: ${bought}`,
-    `Almadın: ${skipped}`,
-    `Cevapsız: ${unanswered}`,
+    "📈 Karne",
+    `Sinyal: ${input.total}`,
+    `Aldın: ${input.bought}`,
+    `Almadın: ${input.skipped}`,
+    `Süresi doldu: ${input.expired}`,
+    `Cevapsız: ${input.pending}`,
+    "Haftalık karne (sonuçlar, kıyaslar) yakında.",
   ].join("\n");
 }
 

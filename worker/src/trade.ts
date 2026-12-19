@@ -186,12 +186,13 @@ async function sendReport(chat: number, ctx: HandlerContext): Promise<void> {
   const [row] = await ctx.db.query(REPORT_SQL);
   await ctx.telegram("sendMessage", {
     chat_id: chat,
-    text: reportText(
-      Number(row?.total ?? 0),
-      Number(row?.bought ?? 0),
-      Number(row?.skipped ?? 0),
-      Number(row?.unanswered ?? 0),
-    ),
+    text: reportText({
+      total: Number(row?.total ?? 0),
+      bought: Number(row?.bought ?? 0),
+      skipped: Number(row?.skipped ?? 0),
+      expired: Number(row?.expired ?? 0),
+      pending: Number(row?.pending ?? 0),
+    }),
   });
 }
 
@@ -207,11 +208,24 @@ async function sendDetail(signalId: number, chat: number, ctx: HandlerContext): 
       signalId: Number(row.signal_id),
       symbol: String(row.symbol),
       assetType: String(row.asset_type),
+      decisionStatus: String(row.decision_status),
+      signalDate: String(row.signal_date),
+      signalPrice: String(row.signal_price),
+      stopPrice: String(row.stop_price),
+      shadowStatus: textOrNull(row.shadow_status),
+      entryDate: textOrNull(row.entry_date),
       entryPrice: textOrNull(row.entry_price),
-      lastClose: textOrNull(row.last_close),
-      maxClose: textOrNull(row.max_close),
-      minClose: textOrNull(row.min_close),
-      hitStop: flag(row.hit_stop),
+      exitDate: textOrNull(row.exit_date),
+      exitReason: textOrNull(row.exit_reason),
+      markDate: textOrNull(row.mark_date),
+      markPrice: textOrNull(row.mark_price),
+      maxHigh: textOrNull(row.max_high),
+      minLow: textOrNull(row.min_low),
+      feeRate: textOrNull(row.fee_rate),
+      netPct: textOrNull(row.net_return_pct),
+      netPnl: textOrNull(row.net_pnl_try),
+      benchmarkPct: textOrNull(row.benchmark_return_pct),
+      stopDistancePct: textOrNull(row.stop_distance_pct),
     }),
   });
 }
@@ -561,14 +575,14 @@ function missedFrom(row: Record<string, unknown>): MissedRow {
     symbol: String(row.symbol),
     assetType: String(row.asset_type),
     signalDate: String(row.signal_date),
-    missedPnl: textOrNull(row.missed_pnl),
-    missedPnlPct: textOrNull(row.missed_pnl_pct),
-    hitStop: flag(row.hit_stop),
+    decisionStatus: String(row.decision_status),
+    shadowStatus: textOrNull(row.shadow_status),
+    exitReason: textOrNull(row.exit_reason),
+    exitDate: textOrNull(row.exit_date),
+    netPnl: textOrNull(row.net_pnl_try),
+    netPct: textOrNull(row.net_return_pct),
+    stopDistancePct: textOrNull(row.stop_distance_pct),
   };
-}
-
-function flag(value: unknown): boolean {
-  return value === true || value === "t" || value === "true" || value === 1;
 }
 
 function textOrNull(value: unknown): string | null {

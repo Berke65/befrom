@@ -137,6 +137,13 @@ class MemoryRepository:
     def open_pending_decision(self, signal_id: int) -> None:
         self.decisions.append(SignalDecision(signal_id=signal_id, status="pending"))
 
+    def ensure_decisions(self) -> list[int]:
+        known = {decision.signal_id for decision in self.decisions}
+        opened = [signal.id for signal in self.signals if signal.id not in known]
+        for signal_id in opened:
+            self.decisions.append(SignalDecision(signal_id=signal_id, status="pending"))
+        return sorted(opened)
+
     def set_decision_message(self, signal_id: int, message_id: int) -> None:
         for decision in self.decisions:
             if decision.signal_id == signal_id:

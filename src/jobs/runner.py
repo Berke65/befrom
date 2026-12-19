@@ -592,6 +592,10 @@ def _evaluate(
         stats.outgoing.append(Outgoing(text=stats.message))
     if restated:
         stats.outgoing.append(Outgoing(text=build_restatement_message(restated)))
+    opened = repo.ensure_decisions()
+    if opened:
+        stats.notes.append(f"{len(opened)} sinyale eksik karar satırı açıldı: {opened}")
+        logger.info(stats.notes[-1])
     stats.outgoing.extend(follow_pending_decisions(repo, today))
     logger.info("Ölçüm bitti: incelenen %s, yeni kayıt %s", stats.reviewed, stats.created)
     return stats

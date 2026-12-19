@@ -324,18 +324,28 @@ FROM v_positions
 WHERE asset_id = $1::bigint
 `;
 
+/**
+ * Kaçırdıklarım: tek ölçüm tanımı (giriş ertesi açılış, stop/gap, komisyon dahil).
+ * Rakamlar Python'un paper_positions'a yazdığı alanlardır; burada hesap yapılmaz.
+ * Toplamlar LIMIT'ten önce, bütün kaçırılanlar üzerinden.
+ */
 export const MISSED_LIST_SQL = `
 SELECT
     signal_id,
     symbol,
     asset_type,
     signal_date::text AS signal_date,
-    missed_pnl::text AS missed_pnl,
-    missed_pnl_pct::text AS missed_pnl_pct,
-    hit_stop,
+    decision_status,
+    shadow_status,
+    exit_reason,
+    exit_date::text AS exit_date,
+    net_pnl_try::text AS net_pnl_try,
+    net_return_pct::text AS net_return_pct,
+    stop_distance_pct::text AS stop_distance_pct,
     COUNT(*) OVER () AS total_count,
-    (SUM(missed_pnl) OVER ())::text AS total_pnl
-FROM v_missed_signals
+    (SUM(net_pnl_try) OVER ())::text AS total_pnl
+FROM v_signal_tracking
+WHERE decision_status IN ('skipped', 'expired')
 ORDER BY signal_date DESC, signal_id DESC
 LIMIT 10
 `;
@@ -345,18 +355,31 @@ SELECT
     signal_id,
     symbol,
     asset_type,
+    decision_status,
     signal_date::text AS signal_date,
+    signal_price::text AS signal_price,
+    suggested_stop_price::text AS stop_price,
+    shadow_status,
+    entry_date::text AS entry_date,
     entry_price::text AS entry_price,
-    last_close::text AS last_close,
-    min_close::text AS min_close,
-    max_close::text AS max_close,
-    hit_stop
-FROM v_missed_signals
+    exit_date::text AS exit_date,
+    exit_reason,
+    mark_date::text AS mark_date,
+    mark_price::text AS mark_price,
+    max_high::text AS max_high,
+    min_low::text AS min_low,
+    fee_rate::text AS fee_rate,
+    net_return_pct::text AS net_return_pct,
+    net_pnl_try::text AS net_pnl_try,
+    benchmark_return_pct::text AS benchmark_return_pct,
+    stop_distance_pct::text AS stop_distance_pct
+FROM v_signal_tracking
 WHERE signal_id = $1::bigint
+  AND decision_status IN ('skipped', 'expired')
 `;
 
 export const REPORT_SQL = `
-SELECT total, bought, skipped, unanswered
+SELECT total, bought, skipped, pending, expired
 FROM v_signal_report
 `;
 

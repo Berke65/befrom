@@ -288,3 +288,100 @@ def test_undo_bought_and_skipped_leave_shadow_untouched(clean_db) -> None:
             (pos_id,),
         ).fetchone()
         assert snap_row == (Decimal("305"),)
+
+
+def test_missed_detail_and_report_read_the_single_measure(clean_db) -> None:
+    """a2: Kaçırdıklarım/Detay/Karne v_signal_tracking'den okur; karar satırı olmayan
+    eski sinyal tamamlanınca Karne'ye girer."""
+    from sqlalchemy.orm import Session
+    from src.db.repository import Repository
+
+    with clean_db.begin() as conn:
+        asset_id = conn.execute(
+            text(
+                """
+                INSERT INTO assets (symbol, name, asset_type, created_at)
+                VALUES ('AHGAZ.IS', 'AHGAZ', 'stock', now())
+                RETURNING id
+                """
+            )
+        ).scalar_one()
+
+        def signal(day: str, price: int, stop: int) -> int:
+            return conn.execute(
+                text(
+                    """
+                    INSERT INTO signals (
+                        asset_id, signal_date, price, total_score, triggered_rules,
+                        indicators_snapshot, suggested_amount_try, suggested_quantity,
+                        suggested_stop_price, created_at
+                    )
+                    VALUES (:a, CAST(:d AS date), :p, 6, '[]'::jsonb, '{}'::jsonb, 1000, 10, :s, now())
+                    RETURNING id
+                    """
+                ),
+                {"a": asset_id, "d": day, "p": price, "s": stop},
+            ).scalar_one()
+
+        old_id = signal("2026-12-03", 46, 42)
+        skipped_id = signal("2026-12-10", 50, 45)
+        conn.execute(
+            text("INSERT INTO signal_decisions (signal_id, status) VALUES (:s, 'skipped')"),
+            {"s": skipped_id},
+        )
+        conn.execute(
+            text(
+                """
+                INSERT INTO paper_positions (
+                    book, signal_id, asset_id, status, quantity, stop_price, signal_date,
+                    entry_date, entry_price, exit_date, exit_price, exit_reason,
+                    mark_date, mark_price, max_high, min_low, fee_rate,
+                    net_return_pct, net_pnl_try, benchmark_return_pct, calc_version
+                )
+                VALUES
+                    ('shadow', :old, :a, 'open', 10, 42, DATE '2026-12-03',
+                     DATE '2026-12-04', 46.24, NULL, NULL, NULL,
+                     DATE '2026-12-18', 43.96, 49.10, 43.50, 0.002,
+                     -5.32, -24.66, 1.5, 2),
+                    ('shadow', :skip, :a, 'closed', 10, 45, DATE '2026-12-10',
+                     DATE '2026-12-11', 50, DATE '2026-12-15', 45, 'stop',
+                     DATE '2026-12-15', 45, 51, 44, 0.002,
+                     -10.18, -51.90, -0.5, 2)
+                """
+            ),
+            {"old": old_id, "skip": skipped_id, "a": asset_id},
+        )
+
+    session = Session(clean_db)
+    repo = Repository(session)
+    assert repo.ensure_decisions() == [old_id]
+    assert repo.ensure_decisions() == []
+    repo.expire_decision(old_id)
+    session.commit()
+    session.close()
+
+    catalog = {entry["name"]: entry["query"]["text"] for entry in _load_worker_catalog()}
+    import psycopg
+    from psycopg.rows import dict_row
+
+    with psycopg.connect(_psycopg_url(), row_factory=dict_row) as conn:
+        missed = conn.execute(*_convert_placeholders(catalog["MISSED_LIST_SQL"], [])).fetchall()
+        detail = conn.execute(
+            *_convert_placeholders(catalog["MISSED_DETAIL_SQL"], [old_id])
+        ).fetchone()
+        report = conn.execute(*_convert_placeholders(catalog["REPORT_SQL"], [])).fetchone()
+
+    assert [row["signal_id"] for row in missed] == [skipped_id, old_id]
+    assert {row["decision_status"] for row in missed} == {"skipped", "expired"}
+    assert missed[0]["total_count"] == 2
+    assert Decimal(missed[0]["total_pnl"]) == Decimal("-76.56")
+    assert missed[0]["exit_reason"] == "stop"
+    assert missed[0]["exit_date"] == "2026-12-15"
+    assert Decimal(missed[1]["stop_distance_pct"]).quantize(Decimal("0.01")) == Decimal("4.46")
+    assert detail["entry_date"] == "2026-12-04"
+    assert Decimal(detail["entry_price"]) == Decimal("46.24")
+    assert Decimal(detail["mark_price"]) == Decimal("43.96")
+    assert Decimal(detail["stop_price"]) == Decimal("42")
+    assert Decimal(detail["fee_rate"]) == Decimal("0.002")
+    assert report == {"total": 2, "bought": 0, "skipped": 1, "pending": 0, "expired": 1}
+

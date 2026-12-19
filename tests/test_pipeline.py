@@ -218,6 +218,33 @@ def test_fee_change_recalculates_silently_and_leaves_a_run_note(monkeypatch) -> 
     assert repo.results[(1, 5)].net_return_pct < before
 
 
+def test_signal_without_a_decision_row_gets_one_and_then_the_expiry_rule(monkeypatch) -> None:
+    repo, stock = _evaluation_repo()
+    _feed(monkeypatch, repo.feed)
+    recent = repo.create_signal(
+        asset_id=stock.id,
+        signal_date=_EVAL_NOW.date(),
+        price=Decimal("100"),
+        total_score=Decimal("6"),
+        triggered_rules=[],
+        indicators_snapshot={},
+        suggested_amount_try=Decimal("1000"),
+        suggested_quantity=Decimal("10"),
+        suggested_stop_price=Decimal("90"),
+    )
+    assert repo.decisions == []
+
+    first = _evaluate(repo, now=_EVAL_NOW)
+    second = _evaluate(repo, now=_EVAL_NOW)
+
+    status = {decision.signal_id: decision.status for decision in repo.decisions}
+    assert status == {1: "expired", recent: "pending"}
+    assert len(repo.decisions) == 2
+    assert f"2 sinyale eksik karar satırı açıldı: [1, {recent}]" in first.notes
+    assert not any("eksik karar" in note for note in second.notes)
+    assert not any(item.edit_message_id is not None for item in first.outgoing)
+
+
 def _freeze_scan(monkeypatch, stamp: str) -> None:
     fixed = datetime.fromisoformat(stamp)
 
