@@ -372,7 +372,10 @@ SELECT
     net_return_pct::text AS net_return_pct,
     net_pnl_try::text AS net_pnl_try,
     benchmark_return_pct::text AS benchmark_return_pct,
-    stop_distance_pct::text AS stop_distance_pct
+    stop_distance_pct::text AS stop_distance_pct,
+    scale_factor::text AS scale_factor,
+    last_raw_close::text AS last_raw_close,
+    last_raw_close_date::text AS last_raw_close_date
 FROM v_signal_tracking
 WHERE signal_id = $1::bigint
   AND decision_status IN ('skipped', 'expired')

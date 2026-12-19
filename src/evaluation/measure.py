@@ -257,6 +257,31 @@ class Mark:
     net_pnl_try: Decimal
     benchmark_return_pct: Decimal | None
     calc_version: int = MEASURE_VERSION
+    scale_factor: Decimal = Decimal("1")
+
+
+@dataclass(frozen=True)
+class StoredResult:
+    """signal_results'ta duran satırın karşılaştırma için gereken alanları."""
+
+    fee_rate: Decimal
+    calc_version: int
+    is_final: bool
+    exit_reason: str
+    exit_date: date
+    net_return_pct: Decimal
+
+
+RESULT_CHANGE_PCT = Decimal("0.01")
+"""Resmi satırda net getiri bundan çok değişirse "Sonuç düzeltildi" bildirilir."""
+
+
+def result_changed(stored: StoredResult, fresh: HorizonResult) -> bool:
+    return (
+        stored.exit_reason != fresh.exit_reason
+        or stored.exit_date != fresh.exit_date
+        or abs(Decimal(stored.net_return_pct) - fresh.net_return_pct) >= RESULT_CHANGE_PCT
+    )
 
 
 def mark_position(

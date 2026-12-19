@@ -23,7 +23,7 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 1. Faz 2A düzeltmesi (3 dilim) ve uçtan uca Telegram testi: tamamlandı (15.12)
 2. Faz 2B 1. tur düzeltmeleri: tamamlandı, yalnız EVDS canlı teyidi kaldı (16.12 09:00 logu)
 3. Faz 2C yedekleme: tamamlandı (15.12)
-4. Faz 2B 2. tur, dilim sırası: a1 ✅ → a2 ✅ → fiyat ölçeği → c (Portföyüm
+4. Faz 2B 2. tur, dilim sırası: a1 ✅ → a2 ✅ → fiyat ölçeği ✅ → c (Portföyüm
    fiyat tarihi) → b (takip bloğu) → f (USD/TRY çapraz kontrol) → e (haftalık
    karne) → d (stop uyarıları) → g (eski view temizliği); ~21.12 mum
    karşılaştırması
@@ -148,7 +148,8 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 ## Faz 2B 2. tur: takip, kaçırdıklarım, stop, karne
 - [x] İlk dilim, TEK ÖLÇÜM TANIMI. a1 ✅ tamamlandı (19.12, 0a2bd84; CI Test
       #53 ve deploy Worker #15 yeşil, canlıda 0009_measure). a2 ✅ tamamlandı
-      (19.12, bu commit): Kaçırdıklarım, Detay ve Karne v_signal_tracking /
+      (19.12, fe74fca; CI Test #54 ve deploy Worker #16 yeşil, Telegram'da
+      rakamlar elle teyitli): Kaçırdıklarım, Detay ve Karne v_signal_tracking /
       v_signal_report'tan okur. Tanım: tüm getiri hesaplarında giriş fiyatı
       sinyal günü kapanışı değil, gölge portföydeki gibi sinyal mumundan
       sonraki mumun AÇILIŞIDIR; çıkış/stop gölge kuralıyla (gap'te açılış,
@@ -184,9 +185,9 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       (anlık değil, günlük kapanış)
 - [x] Kaçırdıklarım: "alsaydın +X TL (%Y)", stop olur muydu, toplam
       (giriş = sonraki mumun açılışı, stop low ile ve gap kuralıyla); komisyon
-      dahil, süresi dolanlar "süresi doldu" etiketiyle (a2, bu commit)
+      dahil, süresi dolanlar "süresi doldu" etiketiyle (a2, fe74fca)
 - [x] Sinyal detayı: giriş, bugün, en yüksek/en düşük, stop durumu, kıyaslar
-      (a2, bu commit)
+      (a2, fe74fca)
 - [ ] Stop uyarıları butonlu, yalnız gerçekten tutulan pozisyonlar için:
       [Sattım] gerçek pozisyonu kapatır (gölgeye dokunmaz), fiyat/lot sorar;
       [Tutuyorum] o günün uyarısını kapatır; aynı uyarı günde bir kez
@@ -199,25 +200,48 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       enflasyondan arındırılmış olarak da gösterilir (mevduat kıyasının
       tamamlayıcısı).
 - [x] Menüdeki Karne: Aldın / Almadın / Süresi doldu / Cevapsız ayrı satırlar
-      (a2, bu commit)
+      (a2, fe74fca)
 - [x] Bulgu (19.12): AHGAZ (signal_id 1, 03.12) karar özelliğinden (0004,
       04.12 00:21) önce yazıldığı için karar satırı hiç yoktu; v_signal_report
       signal_decisions'tan saydığı için Karne'de hiç görünmüyordu (a1'de
-      anlam değişmedi, view metni 0005 ile birebir). Düzeltme (a2, bu commit):
+      anlam değişmedi, view metni 0005 ile birebir). Düzeltme (a2, fe74fca):
       evaluate her koşuda karar satırı olmayan sinyale pending açar, ardından
       mevcut süre kuralı uygular (AHGAZ → Süresi doldu); idempotent, sayısı
       run_logs.notes'a yazılır.
-- [ ] Fiyat ölçeği (a2'den sonraki dilim; plan ayrıca gelecek): Yahoo
-      yf.download(auto_adjust=True) temettü/bedelsiz sonrası 2 yıllık geçmişi
-      geriye dönük ölçekler; upsert_prices her koşuda eski mumların üzerine
-      yazar. Mutlak saklanan fiyatlar (signals.price/stop, kapanmış gölge ve
-      rastgele satırları, signal_results) eski ölçekte kalır; açık gölgede
-      giriş yeni ölçeğe geçip stop eski ölçekte kalır → sahte stop/kâr-zarar.
-      Onaylı yaklaşım: ölçekten bağımsız yürüyüş (stop sinyal günü kapanışına
-      oran; referans her koşuda güncel mumlardan; yürüyüşler ve sonuçlar
-      yeniden hesaplanır; ölçek değişimi data_quality_issues'a). AHGAZ 18.12
-      düşüşü gerçek taban, ölçek sorunu değil (19.12 teyit). Gerçek portföy
-      etkilenmez.
+- [x] Fiyat ölçeği ✅ tamamlandı (19.12, bu commit; migration
+      0010_price_scale). Sorun: Yahoo yf.download(auto_adjust=True)
+      temettü/bedelsiz sonrası 2 yıllık geçmişi geriye dönük ölçekler;
+      upsert_prices eski mumların üzerine yazar; saklanan mutlak fiyatlar
+      (signals.price/stop, gölge/rastgele satırları, signal_results) eski
+      ölçekte kalır → sahte stop ve sahte kâr/zarar. AHGAZ 18.12 düşüşü gerçek
+      taban, ölçek sorunu değil (19.12 teyit). Gerçek portföy etkilenmez.
+      Çözüm "öneri ölçeği" (src/evaluation/scale.py): sinyal (ve rastgele
+      pozisyon) ilk senkronda ÇAPA yazar: sinyal gününden en az 5 seans
+      (kripto 5 takvim günü) önceki kesinleşmiş 3 günün kapanışı (signals /
+      paper_positions.scale_anchor). Ölçek = güncel kapanış / çapa (medyan);
+      mumlar ölçeğe bölünür, yürüyüş stop ve lot değişmeden yapılır.
+      Kararlar (19.12): söylenen rakamlar (giriş, stop, çıkış) öneri ölçeğinde
+      sabit; ölçek 1 değilse Detay'a not ("fiyat geçmişi ×0,979 düzeltildi…,
+      son gerçek kapanış …"); saf ölçeklemede % ve TL değişmez (getiri =
+      toplam getiri, temettü yeniden yatırılmış). Eşikler: ölçek 1'den %0,5
+      içindeyse 1; oranlar arası fark %0,2'yi aşarsa tutarsız
+      (price_revision); kesinleşmiş gün = 5 seans; eski sinyalde geriye
+      doldurmada sinyal günü kapanışı signals.price'tan %1'den çok saparsa
+      çapa o oranla düzeltilir. Tespit: _store_prices üzerine yazmadan önce
+      kesinleşmiş ortak günleri karşılaştırır; sapan günler en eski kesintisiz
+      blok ve tekdüzeyse price_rescale, değilse price_revision
+      (data_quality_issues). Taramada uyarı yalnız gölge, rastgele ya da
+      sonuç satırı olan varlık için, kayıt başına bir kez. Kapanmış gölge ve
+      rastgele satırlar ve signal_results her koşuda güncel mumlardan yeniden
+      yürünür (MEASURE_VERSION 3, ilk koşuda sessiz yeniden hesap +
+      run_logs.notes). Resmi (is_final) satır değişirse bir kez "🔁 Sonuç
+      düzeltildi" mesajı; ara satır değişimleri yalnız run_logs.notes.
+      BİLİNEN SINIR (otomatik çözülmez): hak düşümü çapa günleri ile sinyal
+      günü arasına düşer ve Yahoo düzeltmeyi sinyal yazıldıktan SONRA
+      uygularsa, çapa ölçeklenir ama signals.price zaten hak düşümü sonrası
+      fiyattır; sahte ölçek oluşur (giriş ve sonuç ölçek kadar şişer). Bu
+      durumda scale_factor, price_rescale/price_revision kaydı ve Detay notu
+      görünür kalır; tests/test_scale.py davranışı belgeler.
 - [ ] View değişiklikleri geriye uyumlu: önce sütun ekle, Worker okur, eski
       sütun sonraki dilimde silinir; migration ve Worker aynı commit. a2'den
       sonra Worker v_missed_signals'ı ve v_signal_report.unanswered'ı okumuyor;

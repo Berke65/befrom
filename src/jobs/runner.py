@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from src.analysis.indicators import compute_indicators, frame_ready
@@ -31,9 +31,15 @@ from src.db.models import Asset, RunLog
 from src.db.repository import Repository, asset_type_value, utcnow
 from src.db.schema_guard import SCHEMA_SKIP_TEXT, code_revision, schema_matches
 from src.db.session import get_session_factory
-from src.evaluation.measure import fee_rate_for, measure_horizon, needs_recalc
+from src.evaluation.measure import (
+    fee_rate_for,
+    measure_horizon,
+    needs_recalc,
+    result_changed,
+)
 from src.evaluation.outcomes import horizons_for
 from src.evaluation.reminders import follow_pending_decisions
+from src.evaluation.scale import detect_change, factor_text
 from src.jobs.slots import is_final_attempt
 from src.logging_setup import setup_logging
 from src.notify.healthchecks import ping_mode
@@ -42,6 +48,7 @@ from src.notify.telegram import (
     Outgoing,
     RestatedLine,
     SignalLine,
+    build_correction_message,
     build_outcome_message,
     build_restatement_message,
     build_scan_summary,
@@ -63,7 +70,7 @@ from src.portfolio.budget import (
     max_ratio_for,
 )
 from src.portfolio.random_book import Eligible, place_random
-from src.portfolio.shadow import sync_random, sync_shadow
+from src.portfolio.shadow import signal_candles, sync_random, sync_shadow
 from src.validation.quality import QualityIssue, describe, inspect_candles
 
 logger = logging.getLogger(__name__)
@@ -140,6 +147,7 @@ def _store_prices(
         [PriceTarget(asset.symbol, asset_type_value(asset.asset_type)) for asset in assets]
     )
     errors.extend(fetch_errors)
+    issue_day = (now if now is not None else datetime.now(TIMEZONE)).astimezone(TIMEZONE).date()
     for asset in assets:
         asset_type = asset_type_value(asset.asset_type)
         candles = closed_candles(
@@ -148,11 +156,71 @@ def _store_prices(
             now=now,
         )
         if candles:
+            _note_scale_change(repo, asset, candles, issue_day)
             repo.upsert_prices(asset.id, candles)
             continue
         if not _known_error(errors, asset.symbol):
             errors.append({"symbol": asset.symbol, "stage": "fiyat", "message": "Fiyat gelmedi"})
     return issues
+
+
+def _note_scale_change(repo: Repository, asset: Asset, candles: list, day: date) -> None:
+    """Üzerine yazmadan önce Yahoo'nun geriye dönük ölçeklemesini kaydeder (scale.py)."""
+    change = detect_change(repo.get_prices(asset.id), candles)
+    if change is None:
+        return
+    repo.add_quality_issue(
+        asset_id=asset.id,
+        issue_date=day,
+        issue_type=change.issue_type,
+        details={
+            "oran": format(change.factor, "f"),
+            "gun": change.days,
+            "fark": format(change.spread, "f"),
+        },
+        excluded_until=None,
+    )
+    logger.info(
+        "%s fiyat geçmişi %s %s (gün %s)",
+        asset.symbol,
+        change.issue_type,
+        change.factor,
+        change.days,
+    )
+
+
+SCALE_NOTICE_DAYS = 3
+
+
+def scale_warnings(repo: Repository, day: date, asset_types: list[str]) -> list[dict]:
+    """Gölge, rastgele ya da sonuç satırı olan varlığın ölçek kaydı için bir kez uyarı.
+
+    Son 3 günün kaydına bakılır (kayıt evaluate'te düşmüş olabilir); kayıt başına
+    bir kez, o varlık sınıfının bir sonraki taramasında gösterilir."""
+    tracked = repo.tracked_asset_ids()
+    rows: list[dict] = []
+    since = day - timedelta(days=SCALE_NOTICE_DAYS)
+    for asset_id, symbol, asset_type, issue_type, issue_day, details in repo.list_scale_issues(
+        since
+    ):
+        if asset_id not in tracked or asset_type not in asset_types:
+            continue
+        key = f"scale_notice_{asset_id}_{issue_type}"
+        if not repo.mark_notice_once(key, issue_day.isoformat()):
+            continue
+        factor = Decimal(str(details.get("oran", "1")))
+        if issue_type == "price_rescale":
+            message = (
+                f"fiyat geçmişi {factor_text(factor)} düzeltildi (temettü/bölünme); "
+                "gölge ve sonuçlar etkilenmedi"
+            )
+        else:
+            message = (
+                f"fiyat geçmişi tutarsız düzeltildi ({factor_text(factor)}, Yahoo); "
+                "sonuçlar yeniden hesaplanıyor"
+            )
+        rows.append({"symbol": display_name(symbol, asset_type), "message": message})
+    return rows
 
 
 def _stocks_are_behind(repo: Repository, assets: list[Asset], now: datetime) -> bool:
@@ -309,6 +377,7 @@ def _scan(
         lines.append(saved)
 
     place_random(repo, settings.budget_try, created, eligible, holdings)
+    stats.warnings.extend(scale_warnings(repo, today, asset_types))
 
     elapsed = max(0, round(time.monotonic() - started))
     inconsistent = [
@@ -446,11 +515,16 @@ def _evaluate(
 ) -> EvalStats:
     """Tek ölçüm tanımıyla (src/evaluation/measure.py) signal_results'ı doldurur.
 
-    Yeni satır: ufuk doldu ya da öncesinde stop/gap oldu. Komisyon oranı veya
-    hesap sürümü değişmiş satır sessizce yeniden hesaplanır, sayısı run_logs'a
-    not düşülür. signal_outcomes (eski tanım) yazılmaz; eski satırı olan ufuk
-    yeni tanımla ilk kez yazılınca tek "Ölçüm tanımı güncellendi" mesajında
-    eski → yeni gösterilir.
+    Bütün sinyallerin bütün ufukları her koşuda öneri ölçeğindeki mumlarla
+    (scale.py) yeniden hesaplanır:
+      - yeni satır: ufuk doldu ya da öncesinde stop/gap oldu → Sonuç Özeti;
+        eski tanımla (signal_outcomes) satırı olan ufuk tek "Ölçüm tanımı
+        güncellendi" mesajına girer;
+      - komisyon oranı ya da hesap sürümü değişmiş satır sessizce yenilenir,
+        sayısı run_logs.notes'a yazılır;
+      - aynı sürümde değişen satır (Yahoo veri düzeltmesi): resmi satırsa
+        "🔁 Sonuç düzeltildi" bir kez gider, ara satırsa yalnız not düşülür.
+    Saf ölçeklemede rakamlar değişmez, bu yüzden bildirim de olmaz.
     """
     stats = EvalStats()
     moment = now if now is not None else datetime.now(TIMEZONE)
@@ -461,22 +535,11 @@ def _evaluate(
     today = moment.date()
     stored = repo.list_results()
     fees = {asset_type: fee_rate_for(repo, asset_type) for asset_type in ASSET_TYPES}
-    pending: list[tuple] = []
+    signals = repo.list_signals()
     needed: set[int] = set()
     missing_benchmarks: set[str] = set()
-    for signal in repo.list_signals():
+    for signal in signals:
         asset_type = asset_type_value(signal.asset.asset_type)
-        todo: list[tuple[int, str]] = []
-        for horizon in horizons_for(asset_type):
-            row = stored.get((signal.id, horizon))
-            if row is None:
-                todo.append((horizon, "new"))
-            elif needs_recalc(row[0], row[1], fees[asset_type]):
-                reason = "fee" if row[1] == MEASURE_VERSION else "version"
-                todo.append((horizon, reason))
-        if not todo:
-            continue
-        pending.append((signal, asset_type, todo))
         needed.add(signal.asset_id)
         benchmark_symbol = _benchmark_symbol(asset_type)
         benchmark = repo.get_by_symbol(benchmark_symbol)
@@ -501,20 +564,24 @@ def _evaluate(
     prices: dict[int, list] = {}
     lines: list[OutcomeLine] = []
     restated: list[RestatedLine] = []
-    for signal, asset_type, todo in pending:
+    corrected: list[RestatedLine] = []
+    changed_intermediate = 0
+    for signal in signals:
+        asset_type = asset_type_value(signal.asset.asset_type)
         stats.reviewed += 1
         try:
-            asset_prices = [
+            raw = [
                 candle
                 for candle in prices.setdefault(signal.asset_id, repo.get_prices(signal.asset_id))
                 if candle.date <= today
             ]
+            asset_prices, _scale = signal_candles(repo, signal, raw, today)
             benchmark = repo.get_by_symbol(_benchmark_symbol(asset_type))
             benchmark_prices = []
             if benchmark is not None:
                 benchmark_prices = prices.setdefault(benchmark.id, repo.get_prices(benchmark.id))
             archived = {outcome.horizon_days: outcome for outcome in signal.outcomes}
-            for horizon, reason in todo:
+            for horizon in horizons_for(asset_type):
                 result = measure_horizon(
                     asset_type=asset_type,
                     signal_date=signal.signal_date,
@@ -527,15 +594,44 @@ def _evaluate(
                     rates=rates,
                     withholding=withholding,
                 )
+                previous = stored.get((signal.id, horizon))
                 if result is None:
+                    if previous is not None:
+                        stats.notes.append(
+                            f"#{signal.id} {signal.asset.symbol} {horizon} gün sonucu artık "
+                            "hesaplanamıyor, kayıt korundu"
+                        )
+                    continue
+                if previous is not None:
+                    if needs_recalc(previous.fee_rate, previous.calc_version, fees[asset_type]):
+                        repo.save_result(signal.id, result, utcnow())
+                        if previous.calc_version == MEASURE_VERSION:
+                            stats.recalculated_fee += 1
+                        else:
+                            stats.recalculated_version += 1
+                        continue
+                    if not result_changed(previous, result):
+                        continue
+                    repo.save_result(signal.id, result, utcnow())
+                    if result.is_final:
+                        corrected.append(
+                            RestatedLine(
+                                symbol=signal.asset.symbol,
+                                asset_type=asset_type,
+                                horizon_days=horizon,
+                                old_return_pct=previous.net_return_pct,
+                                new_return_pct=result.net_return_pct,
+                                is_final=True,
+                            )
+                        )
+                        stats.notes.append(
+                            f"#{signal.id} {signal.asset.symbol} resmi sonuç düzeltildi: "
+                            f"{previous.net_return_pct} → {result.net_return_pct}"
+                        )
+                    else:
+                        changed_intermediate += 1
                     continue
                 repo.save_result(signal.id, result, utcnow())
-                if reason == "fee":
-                    stats.recalculated_fee += 1
-                    continue
-                if reason == "version":
-                    stats.recalculated_version += 1
-                    continue
                 stats.created += 1
                 old = archived.get(horizon)
                 if old is not None:
@@ -580,6 +676,8 @@ def _evaluate(
         stats.notes.append(
             f"{stats.recalculated_version} sonuç hesap sürümü değişimiyle yeniden hesaplandı"
         )
+    if changed_intermediate:
+        stats.notes.append(f"{changed_intermediate} ara sonuç veri düzeltmesiyle değişti")
     for note in stats.notes:
         logger.info(note)
     if lines or stats.errors:
@@ -592,6 +690,8 @@ def _evaluate(
         stats.outgoing.append(Outgoing(text=stats.message))
     if restated:
         stats.outgoing.append(Outgoing(text=build_restatement_message(restated)))
+    if corrected:
+        stats.outgoing.append(Outgoing(text=build_correction_message(corrected)))
     opened = repo.ensure_decisions()
     if opened:
         stats.notes.append(f"{len(opened)} sinyale eksik karar satırı açıldı: {opened}")
@@ -746,8 +846,8 @@ def run(mode: str, *, slot: str | None = None, manual: bool = False) -> str:
                 notice = refresh_deposit(repo, now.date())
                 if notice and repo.mark_notice_once("evds", now.date().isoformat()):
                     messages.append(Outgoing(text=notice))
-                sync_shadow(repo, now.date())
-                sync_random(repo, now.date())
+                sync_shadow(repo, now.date(), notes)
+                sync_random(repo, now.date(), notes)
                 status = "partial" if errors else "success"
                 if claimed and slot:
                     repo.set_slot_status(slot, "done")

@@ -91,7 +91,8 @@ DEFAULT_FEE_RATES: dict[str, Decimal] = {
 }
 
 # Ölçüm tanımı sürümü. Değişirse kayıtlı sonuçlar normal işte yeniden hesaplanır.
-MEASURE_VERSION = 2
+# 3: öneri ölçeği (src/evaluation/scale.py), kapanmışlar da her koşuda yürünür.
+MEASURE_VERSION = 3
 
 BENCHMARK_BY_TYPE = {
     "stock": XU100_SYMBOL,

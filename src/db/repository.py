@@ -390,6 +390,7 @@ class Repository:
                     position_id=int(position.id),
                     fee_rate=None if position.fee_rate is None else Decimal(position.fee_rate),
                     calc_version=position.calc_version,
+                    scale_anchor=position.scale_anchor,
                 )
             )
         return rows
@@ -407,8 +408,8 @@ class Repository:
                 PaperPosition.signal_date == state.signal_date,
             )
         row = self.session.scalar(select(PaperPosition).where(*match))
-        if row is not None and row.status == "closed":
-            return int(row.id)
+        # Kapanmış satır da güncellenir: yürüyüş her koşuda öneri ölçeğindeki
+        # mumlarla yeniden yapılır (scale.py); saf ölçeklemede sonuç değişmez.
         if row is None:
             row = PaperPosition(
                 book=state.book,
@@ -445,7 +446,64 @@ class Repository:
         row.net_pnl_try = mark.net_pnl_try
         row.benchmark_return_pct = mark.benchmark_return_pct
         row.calc_version = mark.calc_version
+        row.scale_factor = mark.scale_factor
         self.session.flush()
+
+    def set_signal_anchor(self, signal_id: int, anchor: list[dict]) -> None:
+        row = self.session.get(Signal, signal_id)
+        if row is not None and not row.scale_anchor:
+            row.scale_anchor = anchor
+            self.session.flush()
+
+    def set_paper_anchor(self, position_id: int, anchor: list[dict]) -> None:
+        row = self.session.get(PaperPosition, position_id)
+        if row is not None and not row.scale_anchor:
+            row.scale_anchor = anchor
+            self.session.flush()
+
+    def first_seen_close(self, asset_id: int, day: date) -> Decimal | None:
+        value = self.session.scalar(
+            select(PriceHistory.first_seen_close).where(
+                PriceHistory.asset_id == asset_id, PriceHistory.date == day
+            )
+        )
+        return None if value is None else Decimal(value)
+
+    def list_scale_issues(self, since: date) -> list[tuple[int, str, str, str, date, dict]]:
+        """price_rescale/price_revision kayıtları: (asset_id, sembol, tür, kayıt, gün, ayrıntı)."""
+        rows = self.session.execute(
+            select(
+                DataQualityIssue.asset_id,
+                Asset.symbol,
+                Asset.asset_type,
+                DataQualityIssue.issue_type,
+                DataQualityIssue.issue_date,
+                DataQualityIssue.details,
+            )
+            .join(Asset, Asset.id == DataQualityIssue.asset_id)
+            .where(
+                DataQualityIssue.issue_date >= since,
+                DataQualityIssue.issue_type.in_(["price_rescale", "price_revision"]),
+            )
+            .order_by(DataQualityIssue.issue_date, Asset.symbol, DataQualityIssue.issue_type)
+        ).all()
+        return [
+            (int(asset_id), symbol, asset_type_value(kind), issue_type, issue_day, dict(details or {}))
+            for asset_id, symbol, kind, issue_type, issue_day, details in rows
+        ]
+
+    def tracked_asset_ids(self) -> set[int]:
+        """Gölge, rastgele ya da sonuç satırı olan varlıklar (ölçek uyarısı için)."""
+        rows = self.session.execute(
+            text(
+                """
+                SELECT asset_id FROM signals
+                UNION
+                SELECT asset_id FROM paper_positions
+                """
+            )
+        ).scalars().all()
+        return {int(value) for value in rows}
 
     def save_paper_snapshot(self, position_id: int, day: date, close: Decimal) -> None:
         table = PaperSnapshot.__table__
@@ -519,17 +577,21 @@ class Repository:
         )
         return [(day, Decimal(rate)) for day, rate in self.session.execute(stmt).all()]
 
-    def list_results(self) -> dict[tuple[int, int], tuple[Decimal, int]]:
-        """(signal_id, ufuk) -> (fee_rate, calc_version)."""
-        stmt = select(
-            SignalResult.signal_id,
-            SignalResult.horizon_days,
-            SignalResult.fee_rate,
-            SignalResult.calc_version,
-        )
+    def list_results(self) -> dict:
+        """(signal_id, ufuk) -> StoredResult."""
+        from src.evaluation.measure import StoredResult
+
+        stmt = select(SignalResult)
         return {
-            (int(signal_id), int(horizon)): (Decimal(fee), int(version))
-            for signal_id, horizon, fee, version in self.session.execute(stmt).all()
+            (int(row.signal_id), int(row.horizon_days)): StoredResult(
+                fee_rate=Decimal(row.fee_rate),
+                calc_version=int(row.calc_version),
+                is_final=bool(row.is_final),
+                exit_reason=row.exit_reason,
+                exit_date=row.exit_date,
+                net_return_pct=Decimal(row.net_return_pct),
+            )
+            for row in self.session.scalars(stmt).all()
         }
 
     def save_result(self, signal_id: int, result, computed_at: datetime) -> None:

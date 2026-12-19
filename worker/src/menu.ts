@@ -67,6 +67,10 @@ export interface DetailRow {
   netPnl: string | null;
   benchmarkPct: string | null;
   stopDistancePct: string | null;
+  /** Öneri ölçeği çarpanı (güncel / öneri); 1 ya da yoksa not gösterilmez. */
+  scaleFactor?: string | null;
+  lastRawClose?: string | null;
+  lastRawCloseDate?: string | null;
 }
 
 export const COMMISSION_NOTE = "komisyon dahil";
@@ -246,7 +250,23 @@ export function detailText(row: DetailRow): string {
   }
   const label = BENCHMARK_LABELS[row.assetType] ?? "Kıyas";
   lines.push(`Kıyas (${label}, aynı dönem): ${row.benchmarkPct === null ? "yok" : formatPct(row.benchmarkPct)}`);
+  const note = scaleNote(row);
+  if (note) lines.push(note);
   return lines.join("\n");
+}
+
+/** Python factor_text ile aynı biçim: ×0,979. */
+export function factorText(value: string): string {
+  return `×${(Math.round(Number(value) * 1000) / 1000).toFixed(3).replace(".", ",")}`;
+}
+
+function scaleNote(row: DetailRow): string | null {
+  if (!row.scaleFactor || Number(row.scaleFactor) === 1) return null;
+  const base = `Not: fiyat geçmişi ${factorText(row.scaleFactor)} düzeltildi (temettü/bölünme); rakamlar öneri ölçeğinde`;
+  if (row.lastRawClose && row.lastRawCloseDate) {
+    return `${base}, son gerçek kapanış ${formatMoney(row.lastRawClose)} (${shortDay(row.lastRawCloseDate)}).`;
+  }
+  return `${base}.`;
 }
 
 export function reportText(input: {

@@ -226,6 +226,9 @@ async function sendDetail(signalId: number, chat: number, ctx: HandlerContext): 
       netPnl: textOrNull(row.net_pnl_try),
       benchmarkPct: textOrNull(row.benchmark_return_pct),
       stopDistancePct: textOrNull(row.stop_distance_pct),
+      scaleFactor: textOrNull(row.scale_factor),
+      lastRawClose: textOrNull(row.last_raw_close),
+      lastRawCloseDate: textOrNull(row.last_raw_close_date),
     }),
   });
 }

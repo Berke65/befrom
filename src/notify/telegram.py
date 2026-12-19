@@ -445,6 +445,18 @@ def build_restatement_message(lines: list[RestatedLine]) -> str:
     return "\n".join(blocks)
 
 
+def build_correction_message(lines: list[RestatedLine]) -> str:
+    """Yahoo veri düzeltmesi resmi sonucu değiştirdiğinde; satır başına bir kez gider."""
+    blocks = ["🔁 Sonuç düzeltildi (veri düzeltmesi)"]
+    for line in lines:
+        name = display_name(line.symbol, line.asset_type)
+        blocks.append(
+            f"{name} resmi sonuç: {fmt_pct(line.old_return_pct)} → {fmt_pct(line.new_return_pct)}"
+        )
+    blocks.append(MEASURE_NOTE)
+    return "\n".join(blocks)
+
+
 def send_messages(token: str, chat_id: str, texts: list[str], *, silent: bool = False) -> None:
     """silent: Telegram bildirimi sesiz gelir (disable_notification)."""
     send_outgoing(token, chat_id, [Outgoing(text=text, silent=silent) for text in texts])

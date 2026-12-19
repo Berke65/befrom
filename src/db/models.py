@@ -123,6 +123,8 @@ class Signal(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+    # Ölçek çapası: [{date, close}] × 3 (src/evaluation/scale.py). İlk senkronda yazılır.
+    scale_anchor: Mapped[list | None] = mapped_column(JSONB)
 
     asset: Mapped[Asset] = relationship(back_populates="signals")
     outcomes: Mapped[list[SignalOutcome]] = relationship(
@@ -254,6 +256,9 @@ class PaperPosition(Base):
     benchmark_return_pct: Mapped[Decimal | None] = mapped_column(Numeric(10, 4))
     calc_version: Mapped[int | None] = mapped_column(Integer)
     closed_notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Rastgele satırın ölçek çapası (gölgeninki signals.scale_anchor) ve uygulanan ölçek.
+    scale_anchor: Mapped[list | None] = mapped_column(JSONB)
+    scale_factor: Mapped[Decimal | None] = mapped_column(Numeric(12, 8))
 
 
 class PaperSnapshot(Base):

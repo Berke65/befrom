@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
@@ -54,6 +55,7 @@ class MemoryRepository:
         self._next_outcome = 1
         self.results: dict[tuple[int, int], object] = {}
         self.marks: dict[int, object] = {}
+        self.issues: list[dict] = []
 
     def add_asset(
         self,
@@ -118,8 +120,10 @@ class MemoryRepository:
             signal.asset_id == asset_id and signal.signal_date >= since for signal in self.signals
         )
 
-    def add_quality_issue(self, **_kwargs: object) -> None:
-        return None
+    def add_quality_issue(self, **kwargs: object) -> None:
+        key = (kwargs["asset_id"], kwargs["issue_date"], kwargs["issue_type"])
+        if all((i["asset_id"], i["issue_date"], i["issue_type"]) != key for i in self.issues):
+            self.issues.append(dict(kwargs))
 
     def create_signal(self, **kwargs: object) -> int | None:
         asset_id = int(kwargs["asset_id"])
@@ -214,8 +218,6 @@ class MemoryRepository:
         return list(self.signals)
 
     def list_paper(self, book: str) -> list:
-        from dataclasses import replace
-
         found = []
         for row in self.paper:
             if row.book != book:
@@ -234,11 +236,62 @@ class MemoryRepository:
     def save_paper_marks(self, position_id: int, mark) -> None:
         self.marks[position_id] = mark
 
+    def set_signal_anchor(self, signal_id: int, anchor: list[dict]) -> None:
+        signal = next(item for item in self.signals if item.id == signal_id)
+        if not signal.scale_anchor:
+            signal.scale_anchor = anchor
+
+    def set_paper_anchor(self, position_id: int, anchor: list[dict]) -> None:
+        for row in self.paper:
+            if row.position_id == position_id and not row.state.scale_anchor:
+                row.state = replace(row.state, scale_anchor=anchor)
+
+    def first_seen_close(self, asset_id: int, day: date) -> Decimal | None:
+        found = self.first_seen.get((asset_id, day))
+        return None if found is None else found[0]
+
+    def list_scale_issues(self, since: date) -> list[tuple[int, str, str, str, date, dict]]:
+        found = []
+        for issue in self.issues:
+            if issue["issue_date"] < since:
+                continue
+            if issue["issue_type"] not in {"price_rescale", "price_revision"}:
+                continue
+            asset = next(item for item in self.assets if item.id == issue["asset_id"])
+            found.append(
+                (
+                    asset.id,
+                    asset.symbol,
+                    asset_type_value(asset.asset_type),
+                    issue["issue_type"],
+                    issue["issue_date"],
+                    dict(issue["details"]),
+                )
+            )
+        return sorted(found, key=lambda item: (item[4], item[1], item[3]))
+
+    def tracked_asset_ids(self) -> set[int]:
+        return {signal.asset_id for signal in self.signals} | {
+            row.state.asset_id for row in self.paper
+        }
+
     def list_rates(self, series: str) -> list[tuple[date, Decimal]]:
         return sorted((day, rate) for name, day, rate in self.rates if name == series)
 
-    def list_results(self) -> dict[tuple[int, int], tuple[Decimal, int]]:
-        return {key: (row.fee_rate, row.calc_version) for key, row in self.results.items()}
+    def list_results(self) -> dict:
+        from src.evaluation.measure import StoredResult
+
+        return {
+            key: StoredResult(
+                fee_rate=row.fee_rate,
+                calc_version=row.calc_version,
+                is_final=row.is_final,
+                exit_reason=row.exit_reason,
+                exit_date=row.exit_date,
+                net_return_pct=row.net_return_pct,
+            )
+            for key, row in self.results.items()
+        }
 
     def save_result(self, signal_id: int, result, computed_at: datetime) -> None:
         del computed_at
@@ -254,9 +307,8 @@ class MemoryRepository:
                 and row.state.signal_date == state.signal_date
             )
             if row.book == state.book and (same_shadow or same_random):
-                if row.state.status == "closed":
-                    return row.position_id
-                row.state = state
+                anchor = row.state.scale_anchor
+                row.state = state if state.scale_anchor or not anchor else replace(state, scale_anchor=anchor)
                 return row.position_id
         position_id = self._next_paper
         self._next_paper += 1

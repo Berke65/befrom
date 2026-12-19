@@ -87,6 +87,20 @@ describe("menü metinleri", () => {
     expect(detailText(detail({ benchmarkPct: null }))).toContain("aynı dönem): yok");
   });
 
+  it("adds the price-scale note only when the factor is not 1", () => {
+    expect(detailText(detail({ scaleFactor: "1.00000000" }))).not.toContain("Not:");
+    expect(detailText(detail({ scaleFactor: null }))).not.toContain("Not:");
+    const text = detailText(detail({
+      scaleFactor: "0.97900000",
+      lastRawClose: "43.05",
+      lastRawCloseDate: "2026-12-18",
+    }));
+    expect(text.split("\n").at(-1)).toBe(
+      "Not: fiyat geçmişi ×0,979 düzeltildi (temettü/bölünme); rakamlar öneri ölçeğinde, son gerçek kapanış 43,05 TL (18.12).",
+    );
+    expect(detailText(detail({ scaleFactor: "0.5" }))).toContain("×0,500 düzeltildi");
+  });
+
   it("shows positions, cash, and an empty book", () => {
     const text = portfolioText([{
       assetId: 3,

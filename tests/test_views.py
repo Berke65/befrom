@@ -568,6 +568,7 @@ def test_positions_show_the_date_of_the_last_close(db) -> None:
 
 
 def test_results_and_tracking_view_on_postgres(db) -> None:
+    from src.config import MEASURE_VERSION
     from src.evaluation.measure import measure_horizon
     from src.portfolio.shadow import sync_shadow
 
@@ -652,8 +653,12 @@ def test_results_and_tracking_view_on_postgres(db) -> None:
     assert rows[0].deposit_return_pct is not None
     assert rows[2].deposit_return_pct is None
     assert rows[2].benchmark_return_pct is None
-    assert stored[(signal_id, 20)] == (Decimal("0.003000"), 2)
-    assert stored[(signal_id, 5)] == (Decimal("0.002000"), 2)
+    assert (stored[(signal_id, 20)].fee_rate, stored[(signal_id, 20)].calc_version) == (
+        Decimal("0.003000"),
+        MEASURE_VERSION,
+    )
+    assert stored[(signal_id, 20)].is_final is True
+    assert stored[(signal_id, 5)].fee_rate == Decimal("0.002000")
     assert tracking.decision_status == "expired"
     assert tracking.shadow_status == "closed"
     assert tracking.exit_reason == "stop"
@@ -664,6 +669,9 @@ def test_results_and_tracking_view_on_postgres(db) -> None:
     assert Decimal(tracking.benchmark_return_pct) == Decimal("0")
     assert tracking.stop_distance_pct is None
     assert tracking.closed_notified_at is None
+    assert Decimal(tracking.scale_factor) == Decimal("1")
+    assert Decimal(tracking.last_raw_close) == Decimal("94.50")
+    assert tracking.last_raw_close_date == date(2026, 12, 6)
 
 
 def test_only_one_final_row_per_signal(db) -> None:
@@ -690,3 +698,66 @@ def test_only_one_final_row_per_signal(db) -> None:
         with db.begin() as conn:
             conn.execute(insert, {"id": signal_id, "horizon": 10})
 
+
+
+# --- 0010_price_scale: öneri ölçeği -------------------------------------------------
+
+_TRACKING_V1_COLUMNS = [
+    "signal_id", "symbol", "asset_type", "signal_date", "signal_price",
+    "suggested_quantity", "suggested_stop_price", "decision_status", "position_id",
+    "shadow_status", "entry_date", "entry_price", "exit_date", "exit_price",
+    "exit_reason", "mark_date", "mark_price", "max_high", "min_low", "fee_rate",
+    "net_return_pct", "net_pnl_try", "benchmark_return_pct", "stop_distance_pct",
+    "closed_notified_at",
+]
+
+
+def _columns(conn, table: str) -> list[str]:
+    return conn.execute(
+        text(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_name = :t ORDER BY ordinal_position"
+        ),
+        {"t": table},
+    ).scalars().all()
+
+
+def test_price_scale_migration_downgrades_and_upgrades_cleanly(db) -> None:
+    from alembic import command
+    from alembic.config import Config
+
+    config = Config("alembic.ini")
+    command.downgrade(config, "0009_measure")
+    try:
+        with db.connect() as conn:
+            assert _columns(conn, "v_signal_tracking") == _TRACKING_V1_COLUMNS
+            assert "scale_anchor" not in _columns(conn, "signals")
+            assert "scale_factor" not in _columns(conn, "paper_positions")
+    finally:
+        command.upgrade(config, "head")
+    with db.connect() as conn:
+        tracking = _columns(conn, "v_signal_tracking")
+        assert tracking[: len(_TRACKING_V1_COLUMNS)] == _TRACKING_V1_COLUMNS
+        assert tracking[len(_TRACKING_V1_COLUMNS) :] == [
+            "scale_factor",
+            "last_raw_close",
+            "last_raw_close_date",
+        ]
+        assert "scale_anchor" in _columns(conn, "signals")
+        assert {"scale_anchor", "scale_factor"} <= set(_columns(conn, "paper_positions"))
+
+
+def test_signal_anchor_roundtrips_and_is_written_once(db) -> None:
+    from src.db.models import Signal
+
+    with db.begin() as conn:
+        signal_id = _signal(conn, _asset(conn, "ANCH.IS"))
+    session = Session(db)
+    repo = Repository(session)
+    first = [{"date": "2026-11-20", "close": "40.10"}]
+    repo.set_signal_anchor(signal_id, first)
+    repo.set_signal_anchor(signal_id, [{"date": "2026-11-21", "close": "99"}])
+    session.commit()
+    session.expire_all()
+    assert session.get(Signal, signal_id).scale_anchor == first
+    session.close()

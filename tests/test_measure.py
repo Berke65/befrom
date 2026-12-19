@@ -6,6 +6,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
+from src.config import MEASURE_VERSION
 from src.data.evds import daily_factor
 from src.data.types import Candle
 from src.db.models import AssetType
@@ -302,10 +303,10 @@ def test_fee_rate_comes_from_settings_with_defaults() -> None:
 
 def test_recalc_is_needed_when_fee_or_version_changes() -> None:
     assert needs_recalc(None, None, FEE) is True
-    assert needs_recalc(Decimal("0.002"), 2, FEE) is False
-    assert needs_recalc(Decimal("0.0020000"), 2, FEE) is False
-    assert needs_recalc(Decimal("0.003"), 2, FEE) is True
-    assert needs_recalc(Decimal("0.002"), 1, FEE) is True
+    assert needs_recalc(Decimal("0.002"), MEASURE_VERSION, FEE) is False
+    assert needs_recalc(Decimal("0.0020000"), MEASURE_VERSION, FEE) is False
+    assert needs_recalc(Decimal("0.003"), MEASURE_VERSION, FEE) is True
+    assert needs_recalc(Decimal("0.002"), MEASURE_VERSION - 1, FEE) is True
 
 
 def test_open_mark_uses_the_last_close_up_to_today() -> None:
@@ -370,7 +371,7 @@ def _signal(repo: MemoryRepository, asset_id: int) -> int:
     )
 
 
-def test_sync_writes_marks_and_refreshes_closed_rows_only_on_fee_change() -> None:
+def test_sync_rewalks_closed_rows_and_keeps_the_same_mark() -> None:
     repo = MemoryRepository()
     asset = repo.add_asset(symbol="ALARK.IS", name="ALARK", asset_type=AssetType.stock)
     bench = repo.add_asset(
@@ -391,7 +392,8 @@ def test_sync_writes_marks_and_refreshes_closed_rows_only_on_fee_change() -> Non
     assert mark.fee_rate == Decimal("0.002000")
     assert mark.benchmark_return_pct == Decimal("0.0000")
     sync_shadow(repo, SIGNAL_DAY + timedelta(days=7))
-    assert repo.marks[repo.paper[0].position_id] is mark
+    # Kapanmışlar her koşuda yeniden yürünür (öneri ölçeği); veri değişmediyse mark aynı.
+    assert repo.marks[repo.paper[0].position_id] == mark
     repo.set_setting("fee_rate_stock", "0.003")
     sync_shadow(repo, SIGNAL_DAY + timedelta(days=7))
     assert repo.marks[repo.paper[0].position_id].fee_rate == Decimal("0.003000")

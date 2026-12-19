@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
@@ -335,3 +336,118 @@ def test_bist_half_stale_still_runs(monkeypatch) -> None:
     stats = _scan(repo, _settings(), "BIST", ["stock"], defer_bist=True)
 
     assert stats.deferred is False
+
+
+# --- Öneri ölçeği (fiyat ölçeği dilimi) ---------------------------------------------
+
+
+def _bars_from(start: date, count: int, *, factor: str = "1", bump_from: int | None = None) -> list[Candle]:
+    """Her gün +2 yükselen seri; factor ile Yahoo ölçeklemesi, bump_from'dan sonra +1 revizyon."""
+    f = Decimal(factor)
+    bars = []
+    for offset in range(count):
+        price = Decimal("100") + 2 * offset
+        if bump_from is not None and offset >= bump_from:
+            price += Decimal("1")
+        bars.append(
+            Candle(
+                date=start + timedelta(days=offset),
+                open=price * f,
+                high=(price + 1) * f,
+                low=(price - 1) * f,
+                close=price * f,
+                volume=Decimal("1000"),
+            )
+        )
+    return bars
+
+
+_SCALE_START = date(2026, 10, 1)
+_SCALE_SIGNAL = _SCALE_START + timedelta(days=8)
+_SCALE_NOW = datetime(2026, 11, 10, 19, 0, tzinfo=TIMEZONE)
+
+
+def _scale_repo() -> tuple[MemoryRepository, object, object]:
+    repo = MemoryRepository()
+    stock = repo.add_asset(symbol="AHGAZ.IS", name="Ahlatcı Doğalgaz", asset_type=AssetType.stock)
+    bench = repo.add_asset(
+        symbol="XU100.IS", name="BIST 100", asset_type=AssetType.stock,
+        is_active=False, is_benchmark=True,
+    )
+    repo.create_signal(
+        asset_id=stock.id,
+        signal_date=_SCALE_SIGNAL,
+        price=Decimal("116"),
+        total_score=Decimal("6"),
+        triggered_rules=[],
+        indicators_snapshot={},
+        suggested_amount_try=Decimal("1160"),
+        suggested_quantity=Decimal("10"),
+        suggested_stop_price=Decimal("105"),
+    )
+    return repo, stock, bench
+
+
+def _scale_feed(monkeypatch, stock, bench, bars: list[Candle]) -> None:
+    _feed(monkeypatch, {stock.symbol: bars, bench.symbol: _bars_from(_SCALE_START, 40)})
+
+
+def test_yahoo_rescale_changes_no_result_and_warns_once_in_the_scan(monkeypatch) -> None:
+    from src.jobs.runner import scale_warnings
+
+    repo, stock, bench = _scale_repo()
+    _scale_feed(monkeypatch, stock, bench, _bars_from(_SCALE_START, 40))
+    _evaluate(repo, now=_SCALE_NOW)
+    before = {key: (row.entry_price, row.exit_price, row.net_return_pct) for key, row in repo.results.items()}
+    assert (1, 20) in repo.results and repo.results[(1, 20)].is_final
+
+    _scale_feed(monkeypatch, stock, bench, _bars_from(_SCALE_START, 40, factor="0.97"))
+    stats = _evaluate(repo, now=_SCALE_NOW)
+
+    after = {key: (row.entry_price, row.exit_price, row.net_return_pct) for key, row in repo.results.items()}
+    assert after == before
+    assert stats.outgoing == []
+    assert [issue["issue_type"] for issue in repo.issues] == ["price_rescale"]
+    first = scale_warnings(repo, _SCALE_NOW.date(), ["stock"])
+    assert first == [{
+        "symbol": "AHGAZ",
+        "message": "fiyat geçmişi ×0,970 düzeltildi (temettü/bölünme); gölge ve sonuçlar etkilenmedi",
+    }]
+    assert scale_warnings(repo, _SCALE_NOW.date(), ["stock"]) == []
+    assert scale_warnings(repo, _SCALE_NOW.date(), ["crypto"]) == []
+
+
+def test_revised_final_result_is_announced_once(monkeypatch) -> None:
+    repo, stock, bench = _scale_repo()
+    _scale_feed(monkeypatch, stock, bench, _bars_from(_SCALE_START, 40))
+    _evaluate(repo, now=_SCALE_NOW)
+    old_final = repo.results[(1, 20)].net_return_pct
+    old_mid = repo.results[(1, 5)].net_return_pct
+
+    # Yahoo sinyalden sonraki günleri (çapa değil) +1 TL revize eder.
+    _scale_feed(monkeypatch, stock, bench, _bars_from(_SCALE_START, 40, bump_from=20))
+    first = _evaluate(repo, now=_SCALE_NOW)
+    second = _evaluate(repo, now=_SCALE_NOW)
+
+    texts = [item.text for item in first.outgoing]
+    corrections = [text for text in texts if text.startswith("🔁 Sonuç düzeltildi")]
+    assert len(corrections) == 1
+    assert repo.results[(1, 20)].net_return_pct != old_final
+    assert repo.results[(1, 5)].net_return_pct == old_mid
+    assert "AHGAZ resmi sonuç:" in corrections[0]
+    assert any("resmi sonuç düzeltildi" in note for note in first.notes)
+    assert second.outgoing == []
+
+
+def test_measure_version_bump_recalculates_silently(monkeypatch) -> None:
+    repo, stock, bench = _scale_repo()
+    _scale_feed(monkeypatch, stock, bench, _bars_from(_SCALE_START, 40))
+    _evaluate(repo, now=_SCALE_NOW)
+    for key, row in list(repo.results.items()):
+        repo.results[key] = replace(row, calc_version=row.calc_version - 1)
+
+    stats = _evaluate(repo, now=_SCALE_NOW)
+
+    assert stats.outgoing == []
+    assert stats.recalculated_version == len(repo.results)
+    assert f"{len(repo.results)} sonuç hesap sürümü değişimiyle yeniden hesaplandı" in stats.notes
