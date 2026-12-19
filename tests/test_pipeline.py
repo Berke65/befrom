@@ -96,7 +96,7 @@ def test_failed_save_is_named_instead_of_no_opportunity(monkeypatch) -> None:
     assert "fırsat yok" not in stats.message
 
 
-def test_evaluate_measures_a_due_horizon_and_writes_the_summary(monkeypatch) -> None:
+def _evaluation_repo() -> tuple[MemoryRepository, object]:
     repo = MemoryRepository()
     stock = repo.add_asset(symbol="AHGAZ.IS", name="Ahlatcı Doğalgaz", asset_type=AssetType.stock)
     benchmark = repo.add_asset(
@@ -146,15 +146,76 @@ def test_evaluate_measures_a_due_horizon_and_writes_the_summary(monkeypatch) -> 
         suggested_quantity=Decimal("10"),
         suggested_stop_price=Decimal("90"),
     )
-    _feed(monkeypatch, {stock.symbol: stock_bars, benchmark.symbol: bench_bars})
+    repo.feed = {stock.symbol: stock_bars, benchmark.symbol: bench_bars}
+    return repo, stock
 
-    stats = _evaluate(repo)
+
+_EVAL_NOW = datetime(2026, 10, 20, 19, 0, tzinfo=TIMEZONE)
+
+
+def test_evaluate_measures_a_due_horizon_and_writes_the_summary(monkeypatch) -> None:
+    repo, _stock = _evaluation_repo()
+    _feed(monkeypatch, repo.feed)
+
+    stats = _evaluate(repo, now=_EVAL_NOW)
 
     assert stats.created == 1
-    assert repo.outcomes[0].horizon_days == 5
-    assert repo.outcomes[0].is_success is True
+    row = repo.results[(1, 5)]
+    assert row.entry_price == Decimal("102")
+    assert row.exit_price == Decimal("110")
+    assert row.is_final is False
+    assert row.is_success is True
+    assert row.fee_rate == Decimal("0.002000")
+    assert repo.outcomes == []
     assert "AHGAZ" in stats.message
     assert "5 işlem günü" in stats.message
+    assert "Komisyon dahil" in stats.message
+    assert not any("Ölçüm tanımı" in item.text for item in stats.outgoing)
+
+
+def test_archived_outcome_is_restated_once_not_reannounced(monkeypatch) -> None:
+    repo, _stock = _evaluation_repo()
+    _feed(monkeypatch, repo.feed)
+    repo.add_outcome(
+        signal_id=1,
+        horizon_days=5,
+        evaluated_at=_EVAL_NOW,
+        price_at_horizon=Decimal("110"),
+        return_pct=Decimal("10"),
+        max_gain_pct=Decimal("11"),
+        max_drawdown_pct=Decimal("-1"),
+        benchmark_return_pct=Decimal("0.5"),
+        is_success=True,
+    )
+
+    first = _evaluate(repo, now=_EVAL_NOW)
+    second = _evaluate(repo, now=_EVAL_NOW)
+
+    texts = [item.text for item in first.outgoing]
+    restated = [text for text in texts if text.startswith("📐 Ölçüm tanımı güncellendi")]
+    assert len(restated) == 1
+    assert "AHGAZ | 5 işlem günü: eski %10,00 → yeni %7,41" in restated[0]
+    assert not any("Sonuç Özeti" in text for text in texts)
+    assert (1, 5) in repo.results
+    assert second.outgoing == []
+    assert len(repo.outcomes) == 1
+
+
+def test_fee_change_recalculates_silently_and_leaves_a_run_note(monkeypatch) -> None:
+    repo, _stock = _evaluation_repo()
+    _feed(monkeypatch, repo.feed)
+    _evaluate(repo, now=_EVAL_NOW)
+    before = repo.results[(1, 5)].net_return_pct
+    repo.set_setting("fee_rate_stock", "0.004")
+
+    stats = _evaluate(repo, now=_EVAL_NOW)
+
+    assert stats.created == 0
+    assert stats.recalculated_fee == 1
+    assert stats.notes == ["1 sonuç fee_rate değişimiyle yeniden hesaplandı"]
+    assert stats.outgoing == []
+    assert repo.results[(1, 5)].fee_rate == Decimal("0.004000")
+    assert repo.results[(1, 5)].net_return_pct < before
 
 
 def _freeze_scan(monkeypatch, stamp: str) -> None:

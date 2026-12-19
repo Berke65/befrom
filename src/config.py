@@ -81,6 +81,18 @@ USDTRY_SYMBOL = "USDTRY=X"
 XU100_SYMBOL = "XU100.IS"
 DEPOSIT_WITHHOLDING = Decimal("0.175")
 
+# Komisyon: varlık sınıfı başına TEK YÖN oran. Çalışan değer settings tablosunda
+# (fee_rate_stock, fee_rate_crypto, fee_rate_commodity); burası yalnız varsayılan.
+# Gram gümüşte oran bankanın alış-satış makasıdır.
+DEFAULT_FEE_RATES: dict[str, Decimal] = {
+    "stock": Decimal("0.002"),
+    "crypto": Decimal("0.002"),
+    "commodity": Decimal("0.01"),
+}
+
+# Ölçüm tanımı sürümü. Değişirse kayıtlı sonuçlar normal işte yeniden hesaplanır.
+MEASURE_VERSION = 2
+
 BENCHMARK_BY_TYPE = {
     "stock": XU100_SYMBOL,
     "crypto": "BTC/TRY",

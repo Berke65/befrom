@@ -52,6 +52,8 @@ class MemoryRepository:
         self._next_asset = 1
         self._next_signal = 1
         self._next_outcome = 1
+        self.results: dict[tuple[int, int], object] = {}
+        self.marks: dict[int, object] = {}
 
     def add_asset(
         self,
@@ -205,7 +207,35 @@ class MemoryRepository:
         return list(self.signals)
 
     def list_paper(self, book: str) -> list:
-        return [row.state for row in self.paper if row.book == book]
+        from dataclasses import replace
+
+        found = []
+        for row in self.paper:
+            if row.book != book:
+                continue
+            mark = self.marks.get(row.position_id)
+            found.append(
+                replace(
+                    row.state,
+                    position_id=row.position_id,
+                    fee_rate=None if mark is None else mark.fee_rate,
+                    calc_version=None if mark is None else mark.calc_version,
+                )
+            )
+        return found
+
+    def save_paper_marks(self, position_id: int, mark) -> None:
+        self.marks[position_id] = mark
+
+    def list_rates(self, series: str) -> list[tuple[date, Decimal]]:
+        return sorted((day, rate) for name, day, rate in self.rates if name == series)
+
+    def list_results(self) -> dict[tuple[int, int], tuple[Decimal, int]]:
+        return {key: (row.fee_rate, row.calc_version) for key, row in self.results.items()}
+
+    def save_result(self, signal_id: int, result, computed_at: datetime) -> None:
+        del computed_at
+        self.results[(signal_id, result.horizon_days)] = result
 
     def save_paper(self, state) -> int:
         for row in self.paper:

@@ -11,14 +11,18 @@ from decimal import ROUND_HALF_UP, Decimal
 from src.analysis.indicators import compute_indicators, frame_ready
 from src.analysis.scoring import cooldown_since, is_actionable, score_latest
 from src.config import (
+    ASSET_TYPES,
     COOLDOWN_DAYS,
+    DEPOSIT_WITHHOLDING,
     MAX_SIGNAL_COUNT,
+    MEASURE_VERSION,
     MIN_HISTORY_BARS,
     TIMEZONE,
     Settings,
     get_settings,
 )
 from src.data.candles import closed_candles
+from src.data.evds import SERIES as DEPOSIT_SERIES
 from src.data.evds import refresh_deposit
 from src.data.market import collect_prices
 from src.data.seed import seed_assets, seed_rule_weights, seed_settings
@@ -27,7 +31,8 @@ from src.db.models import Asset, RunLog
 from src.db.repository import Repository, asset_type_value, utcnow
 from src.db.schema_guard import SCHEMA_SKIP_TEXT, code_revision, schema_matches
 from src.db.session import get_session_factory
-from src.evaluation.outcomes import horizons_for, measure, select_window, uses_calendar_days
+from src.evaluation.measure import fee_rate_for, measure_horizon, needs_recalc
+from src.evaluation.outcomes import horizons_for
 from src.evaluation.reminders import follow_pending_decisions
 from src.jobs.slots import is_final_attempt
 from src.logging_setup import setup_logging
@@ -35,8 +40,10 @@ from src.notify.healthchecks import ping_mode
 from src.notify.telegram import (
     OutcomeLine,
     Outgoing,
+    RestatedLine,
     SignalLine,
     build_outcome_message,
+    build_restatement_message,
     build_scan_summary,
     build_signal_message,
     decision_keyboard,
@@ -78,7 +85,10 @@ class ScanStats:
 class EvalStats:
     reviewed: int = 0
     created: int = 0
+    recalculated_fee: int = 0
+    recalculated_version: int = 0
     errors: list[dict] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
     message: str = ""
     outgoing: list[Outgoing] = field(default_factory=list)
 
@@ -434,6 +444,14 @@ def _evaluate(
     manual: bool = False,
     now: datetime | None = None,
 ) -> EvalStats:
+    """Tek ölçüm tanımıyla (src/evaluation/measure.py) signal_results'ı doldurur.
+
+    Yeni satır: ufuk doldu ya da öncesinde stop/gap oldu. Komisyon oranı veya
+    hesap sürümü değişmiş satır sessizce yeniden hesaplanır, sayısı run_logs'a
+    not düşülür. signal_outcomes (eski tanım) yazılmaz; eski satırı olan ufuk
+    yeni tanımla ilk kez yazılınca tek "Ölçüm tanımı güncellendi" mesajında
+    eski → yeni gösterilir.
+    """
     stats = EvalStats()
     moment = now if now is not None else datetime.now(TIMEZONE)
     if moment.tzinfo is None:
@@ -441,16 +459,24 @@ def _evaluate(
     else:
         moment = moment.astimezone(TIMEZONE)
     today = moment.date()
+    stored = repo.list_results()
+    fees = {asset_type: fee_rate_for(repo, asset_type) for asset_type in ASSET_TYPES}
     pending: list[tuple] = []
     needed: set[int] = set()
     missing_benchmarks: set[str] = set()
     for signal in repo.list_signals():
         asset_type = asset_type_value(signal.asset.asset_type)
-        done = {outcome.horizon_days for outcome in signal.outcomes}
-        missing = [horizon for horizon in horizons_for(asset_type) if horizon not in done]
-        if not missing:
+        todo: list[tuple[int, str]] = []
+        for horizon in horizons_for(asset_type):
+            row = stored.get((signal.id, horizon))
+            if row is None:
+                todo.append((horizon, "new"))
+            elif needs_recalc(row[0], row[1], fees[asset_type]):
+                reason = "fee" if row[1] == MEASURE_VERSION else "version"
+                todo.append((horizon, reason))
+        if not todo:
             continue
-        pending.append((signal, asset_type, missing))
+        pending.append((signal, asset_type, todo))
         needed.add(signal.asset_id)
         benchmark_symbol = _benchmark_symbol(asset_type)
         benchmark = repo.get_by_symbol(benchmark_symbol)
@@ -469,63 +495,77 @@ def _evaluate(
     if needed:
         _store_prices(repo, repo.get_by_ids(list(needed)), stats.errors, now=moment)
 
+    rates = repo.list_rates(DEPOSIT_SERIES)
+    raw_withholding = repo.get_setting("deposit_withholding")
+    withholding = Decimal(raw_withholding) if raw_withholding else DEPOSIT_WITHHOLDING
     prices: dict[int, list] = {}
     lines: list[OutcomeLine] = []
-    for signal, asset_type, missing in pending:
+    restated: list[RestatedLine] = []
+    for signal, asset_type, todo in pending:
         stats.reviewed += 1
         try:
-            asset_prices = prices.setdefault(signal.asset_id, repo.get_prices(signal.asset_id))
-            benchmark_symbol = _benchmark_symbol(asset_type)
-            benchmark = repo.get_by_symbol(benchmark_symbol)
+            asset_prices = [
+                candle
+                for candle in prices.setdefault(signal.asset_id, repo.get_prices(signal.asset_id))
+                if candle.date <= today
+            ]
+            benchmark = repo.get_by_symbol(_benchmark_symbol(asset_type))
             benchmark_prices = []
             if benchmark is not None:
                 benchmark_prices = prices.setdefault(benchmark.id, repo.get_prices(benchmark.id))
-            calendar = uses_calendar_days(asset_type)
-            for horizon in missing:
-                window = select_window(
-                    asset_prices,
-                    signal.signal_date,
-                    horizon,
-                    calendar=calendar,
-                    today=today,
+            archived = {outcome.horizon_days: outcome for outcome in signal.outcomes}
+            for horizon, reason in todo:
+                result = measure_horizon(
+                    asset_type=asset_type,
+                    signal_date=signal.signal_date,
+                    stop=Decimal(signal.suggested_stop_price),
+                    quantity=Decimal(signal.suggested_quantity),
+                    candles=asset_prices,
+                    horizon=horizon,
+                    benchmark=benchmark_prices,
+                    fee=fees[asset_type],
+                    rates=rates,
+                    withholding=withholding,
                 )
-                if window is None:
+                if result is None:
                     continue
-                draft = measure(
-                    Decimal(signal.price),
-                    window,
-                    benchmark_prices,
-                    signal.signal_date,
-                    horizon,
-                )
-                if draft is None:
+                repo.save_result(signal.id, result, utcnow())
+                if reason == "fee":
+                    stats.recalculated_fee += 1
                     continue
-                saved = repo.add_outcome(
-                    signal_id=signal.id,
-                    horizon_days=horizon,
-                    evaluated_at=utcnow(),
-                    price_at_horizon=_price(draft.price_at_horizon),
-                    return_pct=_pct(draft.return_pct),
-                    max_gain_pct=_pct(draft.max_gain_pct),
-                    max_drawdown_pct=_pct(draft.max_drawdown_pct),
-                    benchmark_return_pct=(
-                        None if draft.benchmark_return_pct is None else _pct(draft.benchmark_return_pct)
-                    ),
-                    is_success=draft.is_success,
-                )
-                if not saved:
+                if reason == "version":
+                    stats.recalculated_version += 1
                     continue
                 stats.created += 1
+                old = archived.get(horizon)
+                if old is not None:
+                    restated.append(
+                        RestatedLine(
+                            symbol=signal.asset.symbol,
+                            asset_type=asset_type,
+                            horizon_days=horizon,
+                            old_return_pct=Decimal(old.return_pct),
+                            new_return_pct=result.net_return_pct,
+                            is_final=result.is_final,
+                        )
+                    )
+                    continue
                 lines.append(
                     OutcomeLine(
                         symbol=signal.asset.symbol,
                         asset_type=asset_type,
                         horizon_days=horizon,
-                        return_pct=draft.return_pct,
-                        benchmark_return_pct=draft.benchmark_return_pct,
-                        max_gain_pct=draft.max_gain_pct,
-                        max_drawdown_pct=draft.max_drawdown_pct,
-                        is_success=draft.is_success,
+                        return_pct=result.net_return_pct,
+                        benchmark_return_pct=result.benchmark_return_pct,
+                        max_gain_pct=result.max_gain_pct,
+                        max_drawdown_pct=result.max_drawdown_pct,
+                        is_success=result.is_success,
+                        is_final=result.is_final,
+                        exit_reason=result.exit_reason,
+                        exit_date=result.exit_date,
+                        net_pnl_try=result.net_pnl_try,
+                        deposit_return_pct=result.deposit_return_pct,
+                        signal_id=signal.id,
                     )
                 )
         except Exception as exc:
@@ -534,6 +574,14 @@ def _evaluate(
                 {"symbol": signal.asset.symbol, "stage": "olcum", "message": str(exc)[:500]}
             )
 
+    if stats.recalculated_fee:
+        stats.notes.append(f"{stats.recalculated_fee} sonuç fee_rate değişimiyle yeniden hesaplandı")
+    if stats.recalculated_version:
+        stats.notes.append(
+            f"{stats.recalculated_version} sonuç hesap sürümü değişimiyle yeniden hesaplandı"
+        )
+    for note in stats.notes:
+        logger.info(note)
     if lines or stats.errors:
         stats.message = build_outcome_message(
             when=moment,
@@ -542,6 +590,8 @@ def _evaluate(
             manual=manual,
         )
         stats.outgoing.append(Outgoing(text=stats.message))
+    if restated:
+        stats.outgoing.append(Outgoing(text=build_restatement_message(restated)))
     stats.outgoing.extend(follow_pending_decisions(repo, today))
     logger.info("Ölçüm bitti: incelenen %s, yeni kayıt %s", stats.reviewed, stats.created)
     return stats
@@ -560,6 +610,7 @@ def _finish(
     scanned: int,
     created: int,
     errors: list[dict],
+    notes: list[str] | None = None,
 ) -> None:
     repo.finish_run(
         run_log,
@@ -567,6 +618,7 @@ def _finish(
         assets_scanned=scanned,
         signals_created=created,
         errors=errors,
+        notes=notes,
     )
 
 
@@ -617,6 +669,7 @@ def run(mode: str, *, slot: str | None = None, manual: bool = False) -> str:
     scanned = 0
     created = 0
     errors: list[dict] = []
+    notes: list[str] = []
     messages: list[Outgoing] = []
     caught: Exception | None = None
     status = "failed"
@@ -682,6 +735,7 @@ def run(mode: str, *, slot: str | None = None, manual: bool = False) -> str:
             if not deferred and mode in {"evaluate", "all"}:
                 evaluated = _evaluate(repo, manual=manual)
                 errors.extend(evaluated.errors)
+                notes.extend(evaluated.notes)
                 messages.extend(evaluated.outgoing)
                 logger.info("Tamamlanan ölçüm sayısı: %s", evaluated.created)
             if not deferred:
@@ -693,7 +747,7 @@ def run(mode: str, *, slot: str | None = None, manual: bool = False) -> str:
                 status = "partial" if errors else "success"
                 if claimed and slot:
                     repo.set_slot_status(slot, "done")
-                _finish(repo, run_log, status, scanned, created, errors)
+                _finish(repo, run_log, status, scanned, created, errors, notes)
                 session.commit()
                 hc_event = "success" if status == "success" else "fail"
     except Exception as exc:

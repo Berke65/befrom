@@ -22,6 +22,7 @@ from src.db.models import (
     Signal,
     SignalDecision,
     SignalOutcome,
+    SignalResult,
     Transaction,
 )
 from src.portfolio.guards import assert_sell_fits
@@ -366,6 +367,9 @@ class Repository:
                     exit_date=position.exit_date,
                     exit_price=None if position.exit_price is None else Decimal(position.exit_price),
                     exit_reason=position.exit_reason,
+                    position_id=int(position.id),
+                    fee_rate=None if position.fee_rate is None else Decimal(position.fee_rate),
+                    calc_version=position.calc_version,
                 )
             )
         return rows
@@ -406,6 +410,22 @@ class Repository:
         row.exit_reason = state.exit_reason
         self.session.flush()
         return int(row.id)
+
+    def save_paper_marks(self, position_id: int, mark) -> None:
+        """Türetilmiş alanlar; kapanmış satırda da yazılır, yürüyüş alanlarına dokunmaz."""
+        row = self.session.get(PaperPosition, position_id)
+        if row is None:
+            return
+        row.mark_date = mark.mark_date
+        row.mark_price = mark.mark_price
+        row.max_high = mark.max_high
+        row.min_low = mark.min_low
+        row.fee_rate = mark.fee_rate
+        row.net_return_pct = mark.net_return_pct
+        row.net_pnl_try = mark.net_pnl_try
+        row.benchmark_return_pct = mark.benchmark_return_pct
+        row.calc_version = mark.calc_version
+        self.session.flush()
 
     def save_paper_snapshot(self, position_id: int, day: date, close: Decimal) -> None:
         table = PaperSnapshot.__table__
@@ -468,6 +488,59 @@ class Repository:
                 set_={"annual_rate": stmt.excluded.annual_rate},
             )
             self.session.execute(stmt)
+
+    def list_rates(self, series: str) -> list[tuple[date, Decimal]]:
+        from src.db.models import BenchmarkRate
+
+        stmt = (
+            select(BenchmarkRate.observed_on, BenchmarkRate.annual_rate)
+            .where(BenchmarkRate.series == series)
+            .order_by(BenchmarkRate.observed_on)
+        )
+        return [(day, Decimal(rate)) for day, rate in self.session.execute(stmt).all()]
+
+    def list_results(self) -> dict[tuple[int, int], tuple[Decimal, int]]:
+        """(signal_id, ufuk) -> (fee_rate, calc_version)."""
+        stmt = select(
+            SignalResult.signal_id,
+            SignalResult.horizon_days,
+            SignalResult.fee_rate,
+            SignalResult.calc_version,
+        )
+        return {
+            (int(signal_id), int(horizon)): (Decimal(fee), int(version))
+            for signal_id, horizon, fee, version in self.session.execute(stmt).all()
+        }
+
+    def save_result(self, signal_id: int, result, computed_at: datetime) -> None:
+        table = SignalResult.__table__
+        values = {
+            "signal_id": signal_id,
+            "horizon_days": result.horizon_days,
+            "is_final": result.is_final,
+            "entry_date": result.entry_date,
+            "entry_price": result.entry_price,
+            "exit_date": result.exit_date,
+            "exit_price": result.exit_price,
+            "exit_reason": result.exit_reason,
+            "gross_return_pct": result.gross_return_pct,
+            "net_return_pct": result.net_return_pct,
+            "net_pnl_try": result.net_pnl_try,
+            "max_gain_pct": result.max_gain_pct,
+            "max_drawdown_pct": result.max_drawdown_pct,
+            "benchmark_return_pct": result.benchmark_return_pct,
+            "deposit_return_pct": result.deposit_return_pct,
+            "is_success": result.is_success,
+            "fee_rate": result.fee_rate,
+            "calc_version": result.calc_version,
+            "computed_at": computed_at,
+        }
+        stmt = pg_insert(table).values(**values)
+        stmt = stmt.on_conflict_do_update(
+            index_elements=["signal_id", "horizon_days"],
+            set_={key: stmt.excluded[key] for key in values if key not in {"signal_id", "horizon_days"}},
+        )
+        self.session.execute(stmt)
 
     def list_signals(self) -> list[Signal]:
         stmt = (
@@ -591,8 +664,11 @@ class Repository:
         assets_scanned: int,
         signals_created: int,
         errors: list[dict],
+        notes: list[str] | None = None,
     ) -> None:
         run.finished_at = utcnow()
+        if notes:
+            run.notes = list(notes)
         run.status = status
         run.assets_scanned = assets_scanned
         run.signals_created = signals_created

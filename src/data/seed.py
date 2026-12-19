@@ -9,6 +9,7 @@ import secrets
 from src.config import (
     ASSET_TYPES,
     BENCHMARK_SYMBOLS,
+    DEFAULT_FEE_RATES,
     DEFAULT_RULE_WEIGHTS,
     DEPOSIT_WITHHOLDING,
     GOLD_FUTURES_SYMBOL,
@@ -80,9 +81,15 @@ def seed_assets(repo: Repository) -> int:
 
 
 def seed_settings(repo: Repository) -> None:
-    """Stopaj ve rastgele seed bir kez yazılır. Sonraki çalışmalar değiştirmez."""
+    """Stopaj, rastgele seed ve komisyon oranları bir kez yazılır.
+
+    Sonraki çalışmalar değiştirmez; oran elle değiştirilirse kayıtlı sonuçlar
+    evaluate'te yeniden hesaplanır ve run_logs.notes'a yazılır.
+    """
     repo.ensure_setting("deposit_withholding", format(DEPOSIT_WITHHOLDING, "f"))
     repo.ensure_setting("random_seed", secrets.token_hex(16))
+    for asset_type, rate in DEFAULT_FEE_RATES.items():
+        repo.ensure_setting(f"fee_rate_{asset_type}", format(rate, "f"))
 
 
 def seed_rule_weights(repo: Repository) -> None:

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 
 import requests
@@ -54,6 +54,28 @@ class OutcomeLine:
     max_gain_pct: Decimal
     max_drawdown_pct: Decimal
     is_success: bool
+    is_final: bool = False
+    exit_reason: str = "horizon"
+    exit_date: date | None = None
+    net_pnl_try: Decimal | None = None
+    deposit_return_pct: Decimal | None = None
+    signal_id: int = 0
+
+
+@dataclass(frozen=True)
+class RestatedLine:
+    """Eski tanımla (kapanıştan giriş, komisyonsuz) ölçülmüş satırın yeni değeri."""
+
+    symbol: str
+    asset_type: str
+    horizon_days: int
+    old_return_pct: Decimal
+    new_return_pct: Decimal
+    is_final: bool = False
+
+
+MEASURE_NOTE = "Komisyon dahil; giriş sinyalden sonraki mumun açılışı."
+_EXIT_LABELS = {"stop": "stop", "gap": "stop (boşlukla açılış)", "horizon": "vade"}
 
 
 def fmt_number(amount: Decimal, decimals: int, *, trim: bool = False) -> str:
@@ -347,6 +369,20 @@ def _manual_header(header: str, manual: bool) -> str:
     return f"{header} (elle çalıştırma)"
 
 
+def _shown_outcomes(lines: list[OutcomeLine]) -> list[OutcomeLine]:
+    """Stop/gap ile kapanan sinyalin ara satırları, resmi satır da bu mesajdaysa gizlenir."""
+    finals = {
+        (line.signal_id, line.symbol)
+        for line in lines
+        if line.is_final and line.exit_reason in {"stop", "gap"}
+    }
+    return [
+        line
+        for line in lines
+        if line.is_final or (line.signal_id, line.symbol) not in finals
+    ]
+
+
 def build_outcome_message(
     *,
     when: datetime,
@@ -358,19 +394,55 @@ def build_outcome_message(
     header = _manual_header(f"📈 Sonuç Özeti | {stamp}", manual)
     if not lines:
         return f"{header}\nBugün tamamlanan ölçüm yok." + _error_block(errors)
-    blocks = [header, ""]
-    for line in lines:
+    blocks = [header, MEASURE_NOTE, ""]
+    for line in _shown_outcomes(lines):
         name = display_name(line.symbol, line.asset_type)
         bench = "yok" if line.benchmark_return_pct is None else fmt_pct(line.benchmark_return_pct)
         verdict = "Başarılı" if line.is_success else "Başarısız"
-        blocks.append(f"{name} | {_horizon_label(line.asset_type, line.horizon_days)}")
+        label = _horizon_label(line.asset_type, line.horizon_days)
+        if line.is_final:
+            label = f"Resmi sonuç ({label})"
+        blocks.append(f"{name} | {label}")
+        if line.exit_reason != "horizon" or line.is_final:
+            when_text = "" if line.exit_date is None else f", {line.exit_date.strftime('%d.%m.%Y')}"
+            blocks.append(f"Çıkış: {_EXIT_LABELS.get(line.exit_reason, line.exit_reason)}{when_text}")
         blocks.append(f"Getiri: {fmt_pct(line.return_pct)} | Kıyas: {bench}")
         blocks.append(
             f"En yüksek: {fmt_pct(line.max_gain_pct)} | En düşük: {fmt_pct(line.max_drawdown_pct)}"
         )
+        if line.is_final:
+            extra = []
+            if line.net_pnl_try is not None:
+                extra.append(f"Alsaydın: {_signed_try(line.net_pnl_try)}")
+            if line.deposit_return_pct is not None:
+                extra.append(f"Mevduat: {fmt_pct(line.deposit_return_pct)}")
+            if extra:
+                blocks.append(" | ".join(extra))
         blocks.append(f"Sonuç: {verdict}")
         blocks.append("")
     return "\n".join(blocks).rstrip() + _error_block(errors)
+
+
+def _signed_try(amount: Decimal) -> str:
+    text = fmt_try(amount)
+    return text if text.startswith("-") or amount == 0 else f"+{text}"
+
+
+def build_restatement_message(lines: list[RestatedLine]) -> str:
+    """Tek ölçüm tanımına geçişte eski rakamların yeni karşılığı. Bir kez gider."""
+    blocks = [
+        "📐 Ölçüm tanımı güncellendi",
+        "Giriş artık sinyalden sonraki mumun açılışı; stop kuralı ve komisyon dahil.",
+        "Eski rakamlar sinyal günü kapanışından ve komisyonsuzdu.",
+        "",
+    ]
+    for line in lines:
+        name = display_name(line.symbol, line.asset_type)
+        label = _horizon_label(line.asset_type, line.horizon_days)
+        blocks.append(
+            f"{name} | {label}: eski {fmt_pct(line.old_return_pct)} → yeni {fmt_pct(line.new_return_pct)}"
+        )
+    return "\n".join(blocks)
 
 
 def send_messages(token: str, chat_id: str, texts: list[str], *, silent: bool = False) -> None:

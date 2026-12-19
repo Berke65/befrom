@@ -40,6 +40,7 @@ def db(engine):
             text(
                 """
                 TRUNCATE TABLE
+                    signal_results,
                     benchmark_rates,
                     settings,
                     paper_snapshots,
@@ -469,3 +470,223 @@ def _signal(conn, asset_id: int) -> int:
         ),
         {"asset_id": asset_id},
     ).scalar_one()
+
+
+# --- 0009_measure: tek ölçüm tanımı -------------------------------------------------
+
+
+def _bars(start: date, rows: list[tuple[str, str, str, str]]) -> list[Candle]:
+    from datetime import timedelta
+
+    return [
+        Candle(
+            date=start + timedelta(days=offset),
+            open=Decimal(o),
+            high=Decimal(h),
+            low=Decimal(lo),
+            close=Decimal(c),
+            volume=Decimal("1"),
+        )
+        for offset, (o, h, lo, c) in enumerate(rows)
+    ]
+
+
+def test_measure_migration_downgrades_and_upgrades_cleanly(db) -> None:
+    from alembic import command
+    from alembic.config import Config
+
+    config = Config("alembic.ini")
+    command.downgrade(config, "0008_benchmarks")
+    try:
+        with db.connect() as conn:
+            assert conn.execute(text("SELECT to_regclass('signal_results')")).scalar() is None
+            assert conn.execute(text("SELECT to_regclass('v_signal_tracking')")).scalar() is None
+            report_cols = conn.execute(
+                text(
+                    "SELECT column_name FROM information_schema.columns "
+                    "WHERE table_name = 'v_signal_report' ORDER BY ordinal_position"
+                )
+            ).scalars().all()
+            assert report_cols == ["total", "bought", "skipped", "unanswered"]
+    finally:
+        command.upgrade(config, "head")
+    with db.connect() as conn:
+        report_cols = conn.execute(
+            text(
+                "SELECT column_name FROM information_schema.columns "
+                "WHERE table_name = 'v_signal_report' ORDER BY ordinal_position"
+            )
+        ).scalars().all()
+        position_cols = conn.execute(
+            text(
+                "SELECT column_name FROM information_schema.columns "
+                "WHERE table_name = 'v_positions' ORDER BY ordinal_position"
+            )
+        ).scalars().all()
+    assert report_cols == ["total", "bought", "skipped", "unanswered", "pending", "expired"]
+    assert position_cols[:10] == [
+        "asset_id",
+        "symbol",
+        "asset_type",
+        "quantity",
+        "avg_cost",
+        "last_close",
+        "market_value",
+        "unrealized_pnl",
+        "unrealized_pnl_pct",
+        "portfolio_pct",
+    ]
+    assert position_cols[10:] == ["last_close_date"]
+
+
+def test_report_splits_expired_from_pending_and_keeps_the_old_column(db) -> None:
+    with db.begin() as conn:
+        ids = [_signal(conn, _asset(conn, f"R{index}.IS")) for index in range(4)]
+        for signal_id, status in zip(ids, ["pending", "expired", "skipped", "bought"], strict=True):
+            conn.execute(
+                text("INSERT INTO signal_decisions (signal_id, status) VALUES (:id, :status)"),
+                {"id": signal_id, "status": status},
+            )
+        report = conn.execute(text("SELECT * FROM v_signal_report")).one()
+    assert (report.total, report.bought, report.skipped) == (4, 1, 1)
+    assert report.unanswered == 2
+    assert report.pending == 1
+    assert report.expired == 1
+
+
+def test_positions_show_the_date_of_the_last_close(db) -> None:
+    with db.begin() as conn:
+        asset_id = _asset(conn, "DATE.IS")
+        _tx(conn, asset_id, "buy", "10", "40", "2026-12-01T10:00:00")
+        _close(conn, asset_id, "44")
+        row = conn.execute(
+            text("SELECT last_close, last_close_date FROM v_positions WHERE asset_id = :id"),
+            {"id": asset_id},
+        ).one()
+    assert Decimal(row.last_close) == Decimal("44")
+    assert row.last_close_date == date(2026, 12, 3)
+
+
+def test_results_and_tracking_view_on_postgres(db) -> None:
+    from src.evaluation.measure import measure_horizon
+    from src.portfolio.shadow import sync_shadow
+
+    with db.begin() as conn:
+        asset_id = _asset(conn, "ALARK.IS")
+        bench_id = _asset(conn, "XU100.IS")
+    signal_day = date(2026, 12, 3)
+    candles = _bars(
+        signal_day,
+        [
+            ("103.00", "104.00", "102.50", "103.80"),
+            ("103.40", "104.00", "103.00", "103.50"),
+            ("103.50", "104.20", "103.10", "103.90"),
+            ("96.00", "96.00", "94.00", "94.50"),
+        ],
+    )
+    session = Session(db)
+    repo = Repository(session)
+    repo.upsert_prices(asset_id, candles)
+    repo.upsert_prices(bench_id, _bars(signal_day, [("1000", "1000", "1000", "1000")] * 4))
+    signal_id = repo.create_signal(
+        asset_id=asset_id,
+        signal_date=signal_day,
+        price=Decimal("103.80"),
+        total_score=Decimal("6"),
+        triggered_rules=[],
+        indicators_snapshot={},
+        suggested_amount_try=Decimal("1038"),
+        suggested_quantity=Decimal("10"),
+        suggested_stop_price=Decimal("95"),
+    )
+    repo.open_pending_decision(signal_id)
+    repo.expire_decision(signal_id)
+    sync_shadow(repo, date(2026, 12, 6))
+    for horizon in (5, 10, 20):
+        result = measure_horizon(
+            asset_type="stock",
+            signal_date=signal_day,
+            stop=Decimal("95"),
+            quantity=Decimal("10"),
+            candles=candles,
+            horizon=horizon,
+            benchmark=repo.get_prices(bench_id),
+            fee=Decimal("0.002"),
+            rates=[(date(2026, 11, 27), Decimal("40"))],
+            withholding=Decimal("0.175"),
+        )
+        repo.save_result(signal_id, result, datetime(2026, 12, 6, tzinfo=UTC))
+    session.commit()
+    again = measure_horizon(
+        asset_type="stock",
+        signal_date=signal_day,
+        stop=Decimal("95"),
+        quantity=Decimal("10"),
+        candles=candles,
+        horizon=20,
+        benchmark=[],
+        fee=Decimal("0.003"),
+        rates=[],
+        withholding=Decimal("0.175"),
+    )
+    repo.save_result(signal_id, again, datetime(2026, 12, 7, tzinfo=UTC))
+    session.commit()
+    stored = repo.list_results()
+    rows = session.execute(
+        text(
+            """
+            SELECT horizon_days, is_final, exit_reason, exit_price, deposit_return_pct,
+                   benchmark_return_pct
+            FROM signal_results ORDER BY horizon_days
+            """
+        )
+    ).all()
+    tracking = session.execute(
+        text("SELECT * FROM v_signal_tracking WHERE signal_id = :id"), {"id": signal_id}
+    ).one()
+    session.close()
+    assert [row.horizon_days for row in rows] == [5, 10, 20]
+    assert [row.is_final for row in rows] == [False, False, True]
+    assert {row.exit_reason for row in rows} == {"stop"}
+    assert {Decimal(row.exit_price) for row in rows} == {Decimal("95")}
+    assert rows[0].deposit_return_pct is not None
+    assert rows[2].deposit_return_pct is None
+    assert rows[2].benchmark_return_pct is None
+    assert stored[(signal_id, 20)] == (Decimal("0.003000"), 2)
+    assert stored[(signal_id, 5)] == (Decimal("0.002000"), 2)
+    assert tracking.decision_status == "expired"
+    assert tracking.shadow_status == "closed"
+    assert tracking.exit_reason == "stop"
+    assert Decimal(tracking.entry_price) == Decimal("103.40")
+    assert Decimal(tracking.mark_price) == Decimal("95")
+    assert tracking.mark_date == date(2026, 12, 6)
+    assert Decimal(tracking.fee_rate) == Decimal("0.002")
+    assert Decimal(tracking.benchmark_return_pct) == Decimal("0")
+    assert tracking.stop_distance_pct is None
+    assert tracking.closed_notified_at is None
+
+
+def test_only_one_final_row_per_signal(db) -> None:
+    import sqlalchemy.exc
+
+    with db.begin() as conn:
+        signal_id = _signal(conn, _asset(conn, "ONE.IS"))
+    insert = text(
+        """
+        INSERT INTO signal_results (
+            signal_id, horizon_days, is_final, entry_date, entry_price, exit_date,
+            exit_price, exit_reason, gross_return_pct, net_return_pct, net_pnl_try,
+            max_gain_pct, max_drawdown_pct, is_success, fee_rate, calc_version, computed_at
+        )
+        VALUES (
+            :id, :horizon, true, DATE '2026-12-02', 1, DATE '2026-12-03', 1, 'stop',
+            0, 0, 0, 0, 0, false, 0.002, 2, now()
+        )
+        """
+    )
+    with db.begin() as conn:
+        conn.execute(insert, {"id": signal_id, "horizon": 20})
+    with pytest.raises(sqlalchemy.exc.IntegrityError):
+        with db.begin() as conn:
+            conn.execute(insert, {"id": signal_id, "horizon": 10})
+

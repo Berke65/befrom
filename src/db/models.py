@@ -152,6 +152,46 @@ class SignalOutcome(Base):
     signal: Mapped[Signal] = relationship(back_populates="outcomes")
 
 
+class SignalResult(Base):
+    """Tek ölçüm tanımıyla sonuç (src/evaluation/measure.py).
+
+    is_final=true satır resmi sonuçtur: gölge vadesi (hisse/gümüş 20 işlem günü,
+    kripto 30 takvim günü) ya da öncesindeki stop/gap çıkışı. "50-100 sonuç"
+    kuralı, karne ve Faz 3 sayımları yalnız is_final=true satırları sayar.
+    signal_outcomes eski tanımın (kapanıştan giriş, komisyonsuz) arşividir.
+    """
+
+    __tablename__ = "signal_results"
+    __table_args__ = (
+        CheckConstraint(
+            "exit_reason IN ('horizon', 'stop', 'gap')",
+            name="ck_signal_results_exit_reason",
+        ),
+    )
+
+    signal_id: Mapped[int] = mapped_column(
+        ForeignKey("signals.id", ondelete="CASCADE"), primary_key=True
+    )
+    horizon_days: Mapped[int] = mapped_column(Integer, primary_key=True)
+    is_final: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    entry_date: Mapped[date] = mapped_column(Date, nullable=False)
+    entry_price: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=False)
+    exit_date: Mapped[date] = mapped_column(Date, nullable=False)
+    exit_price: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=False)
+    exit_reason: Mapped[str] = mapped_column(String(16), nullable=False)
+    gross_return_pct: Mapped[Decimal] = mapped_column(Numeric(10, 4), nullable=False)
+    net_return_pct: Mapped[Decimal] = mapped_column(Numeric(10, 4), nullable=False)
+    net_pnl_try: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
+    max_gain_pct: Mapped[Decimal] = mapped_column(Numeric(10, 4), nullable=False)
+    max_drawdown_pct: Mapped[Decimal] = mapped_column(Numeric(10, 4), nullable=False)
+    benchmark_return_pct: Mapped[Decimal | None] = mapped_column(Numeric(10, 4))
+    deposit_return_pct: Mapped[Decimal | None] = mapped_column(Numeric(10, 4))
+    is_success: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    fee_rate: Mapped[Decimal] = mapped_column(Numeric(8, 6), nullable=False)
+    calc_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class Setting(Base):
     """Tek satırlık ayar. Var olan değerin üzerine yazılmaz; stopaj ve seed burada durur."""
 
@@ -203,6 +243,17 @@ class PaperPosition(Base):
     exit_date: Mapped[date | None] = mapped_column(Date)
     exit_price: Mapped[Decimal | None] = mapped_column(Numeric(20, 8))
     exit_reason: Mapped[str | None] = mapped_column(String(16))
+    # Türetilmiş alanlar (measure.mark_position). Açıksa son kapanış, kapanmışsa çıkış.
+    mark_date: Mapped[date | None] = mapped_column(Date)
+    mark_price: Mapped[Decimal | None] = mapped_column(Numeric(20, 8))
+    max_high: Mapped[Decimal | None] = mapped_column(Numeric(20, 8))
+    min_low: Mapped[Decimal | None] = mapped_column(Numeric(20, 8))
+    fee_rate: Mapped[Decimal | None] = mapped_column(Numeric(8, 6))
+    net_return_pct: Mapped[Decimal | None] = mapped_column(Numeric(10, 4))
+    net_pnl_try: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
+    benchmark_return_pct: Mapped[Decimal | None] = mapped_column(Numeric(10, 4))
+    calc_version: Mapped[int | None] = mapped_column(Integer)
+    closed_notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class PaperSnapshot(Base):
@@ -228,6 +279,7 @@ class RunLog(Base):
     assets_scanned: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     signals_created: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     errors: Mapped[list] = mapped_column(JSONB, nullable=False)
+    notes: Mapped[list | None] = mapped_column(JSONB)
 
 
 class DataQualityIssue(Base):

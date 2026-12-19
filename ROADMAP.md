@@ -11,7 +11,13 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
   değiştirilmez. 3-5 kötü sonuçtan sonra kuralları kurcalamak sistemi şansa
   göre ayarlamak demektir.
 - **Tek ölçüm tanımı:** Tüm getiri hesapları Faz 2B 2. turdaki tek ölçüm
-  tanımıyla yapılır; "50-100 sonuç" ve Faz 3 karşılaştırmaları bununla sayılır.
+  tanımıyla yapılır (src/evaluation/measure.py); "50-100 sonuç" ve Faz 3
+  karşılaştırmaları bununla sayılır.
+- **Resmi sonuç:** signal_results'ta is_final=true satır. Gölge vadesi: hisse
+  ve gümüşte 20 işlem günü, kriptoda 30 takvim günü; öncesinde stop/gap olduysa
+  o çıkış. Sinyal başına bir tane. "50-100 sonuç" kuralı, karne ve Faz 3
+  sayımları YALNIZ is_final=true satırları sayar; 5/10 (kripto 7/14) satırları
+  ara bilgidir.
 
 ## Sıradaki adımlar (16.12.2026 itibarıyla)
 1. Faz 2A düzeltmesi (3 dilim) ve uçtan uca Telegram testi: tamamlandı (15.12)
@@ -138,7 +144,8 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       befrom_restore veritabanı)
 
 ## Faz 2B 2. tur: takip, kaçırdıklarım, stop, karne
-- [ ] İlk dilim, TEK ÖLÇÜM TANIMI: tüm getiri hesaplarında giriş fiyatı
+- [ ] İlk dilim, TEK ÖLÇÜM TANIMI (a1 commit edildi, push bekliyor; a2 Worker
+      tarafı sırada): tüm getiri hesaplarında giriş fiyatı
       sinyal günü kapanışı değil, gölge portföydeki gibi sinyal mumundan
       sonraki mumun AÇILIŞIDIR; çıkış/stop gölge kuralıyla (gap'te açılış,
       değilse low stopa değdiyse stop); komisyon düşülür. Kapsam:
@@ -150,6 +157,14 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       edildi (19.12): runner.py evaluate'i measure()'a Decimal(signal.price)
       veriyor; komisyon ve stop yok, kıyas da sinyal günü kapanışından.
       "50-100 sonuç" kuralı ve Faz 3 karşılaştırmaları bu tek tanımla sayılır.
+      Kararlar (19.12): hesap Python'da, sonuç kayıtlı alanlarda (signal_results,
+      paper_positions mark alanları), view'lar yalnız okur; komisyon settings'te
+      tek yön (hisse %0,20, kripto %0,20, gram gümüş %1,00), kıyastan komisyon
+      düşülmez, rastgele portföye aynı komisyon; kıyas aynı çıkış gününe kadar;
+      başarı = net > 0 ve net > kıyas; deposit_return_pct saklanır, başarıya
+      girmez; signal_outcomes arşivde kalır, silinmez; eski rakamların yeni
+      karşılığı bir kez "Ölçüm tanımı güncellendi" mesajıyla gider; oran
+      değişince yeniden hesap run_logs.notes'a yazılır.
 - [ ] Takip bloğu: her tarama mesajının altında (BIST taramasında hisse ve
       gümüş, kripto taramasında kripto) gölgede açık olan her sinyal için:
       sembol, öneri tarihi, önerilen fiyat, giriş (ertesi mum açılışı), son
@@ -182,7 +197,14 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 - [ ] View değişiklikleri geriye uyumlu: önce sütun ekle, Worker okur, eski
       sütun sonraki dilimde silinir; migration ve Worker aynı commit
 - [ ] TCMB resmi USD/TRY kuru (EVDS) ile Yahoo USDTRY=X çapraz kontrolü; fark
-      eşiği aşarsa veri uyarısı (dolar ve gram altın kıyası için).
+      eşiği aşarsa veri uyarısı (dolar ve gram altın kıyası için). Eşik %2,
+      yalnız uyarı, gümüş sinyali engellenmez; hafta sonu/tatilde en son
+      yayınlanmış TCMB günüyle karşılaştırılır, gün farkı 3'ten büyükse
+      karşılaştırma yapılmaz ve loglanır; uyarıda iki tarih de yazılır.
+- [ ] Gerçek işlem komisyonu bu turun kapsamı dışında: Worker butonla alışta
+      fee=0 yazıyor. Bu sürdükçe karnedeki "senin seçimlerin vs sistem"
+      karşılaştırması sistem aleyhine eşitsizdir (sistem komisyon dahil,
+      gerçek işlemler komisyonsuz); karnede bu tek satırla belirtilir.
 
 ## Faz 3: Öğrenme
 - [ ] Geriye dönük test (backtesting.py / vectorbt), komisyon dahil,
