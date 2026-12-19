@@ -75,6 +75,7 @@ jobs:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           BUDGET_TRY: ${{ secrets.BUDGET_TRY }}
+          EVDS_API_KEY: ${{ secrets.EVDS_API_KEY }}
           HC_PING_BIST: ${{ secrets.HC_PING_BIST }}
           HC_PING_CRYPTO: ${{ secrets.HC_PING_CRYPTO }}
           HC_PING_EVALUATE: ${{ secrets.HC_PING_EVALUATE }}
