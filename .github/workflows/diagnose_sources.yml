@@ -22,3 +22,6 @@ jobs:
 
       - name: BTC/TRY tek istek
         run: python -m src.data.diagnose
+
+      - name: EVDS erişim (anahtarsız)
+        run: python -m src.data.evds_probe

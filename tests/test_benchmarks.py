@@ -70,6 +70,7 @@ def test_only_the_one_month_deposit_series_is_accepted() -> None:
 
 def test_a_failed_evds_call_does_not_raise(monkeypatch) -> None:
     monkeypatch.setenv("EVDS_API_KEY", "ornek")
+    monkeypatch.setattr("src.data.evds._pause", lambda _seconds: None)
     monkeypatch.setattr(
         "src.data.evds.urllib.request.urlopen",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(urllib.error.URLError("yok")),

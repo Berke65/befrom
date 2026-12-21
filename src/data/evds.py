@@ -1,11 +1,18 @@
-"""TCMB EVDS mevduat faizi. Anahtar adreste değil, istek başlığındadır ve yazdırılmaz."""
+"""TCMB EVDS mevduat faizi. Anahtar adreste değil, istek başlığındadır ve yazdırılmaz.
+
+Adres ve başlık, EVDS 3 "Web Service and API Usage" kılavuzundan (docId=16, 21.12.2026
+okundu): taban https://evds3.tcmb.gov.tr/igmevdsms-dis/, anahtar HTTP başlığı "key";
+anahtarsız veya yanlış anahtar 403 döner. serieList yalnız type ve code alır, tarih almaz.
+"""
 
 from __future__ import annotations
 
 import json
 import logging
 import os
+import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import date, datetime
 from decimal import Decimal
@@ -13,6 +20,13 @@ from decimal import Decimal
 SERIES = "TP.TRY.MT01"
 NOTICE = "Mevduat kıyası: veri yok"
 _BASE = "https://evds3.tcmb.gov.tr/igmevdsms-dis"
+_HOST = urllib.parse.urlsplit(_BASE).hostname or ""
+TIMEOUT_SECONDS = 15
+ATTEMPTS = 2
+RETRY_PAUSE_SECONDS = 3.0
+# Testler bunları değiştirir; gerçek saat ve bekleme testte kullanılmaz.
+_clock = time.monotonic
+_pause = time.sleep
 
 logger = logging.getLogger(__name__)
 
@@ -52,13 +66,24 @@ def _items(payload: object) -> list[dict]:
     return []
 
 
+def _field(row: dict, name: str) -> object:
+    """Alan adı büyük/küçük harf duyarsız: kılavuz Serie_Code, eski cevap SERIE_CODE yazar."""
+    if name in row:
+        return row[name]
+    wanted = name.casefold()
+    for key, value in row.items():
+        if str(key).casefold() == wanted:
+            return value
+    return None
+
+
 def describe_series(payload: object) -> tuple[str, str]:
     for row in _items(payload):
-        code = str(row.get("SERIE_CODE") or row.get("serie_code") or "")
+        code = str(_field(row, "SERIE_CODE") or "")
         if code and code != SERIES:
             continue
-        name = str(row.get("SERIE_NAME") or row.get("serie_name") or "")
-        frequency = str(row.get("FREQUENCY_STR") or row.get("frequency_str") or "")
+        name = str(_field(row, "SERIE_NAME") or "")
+        frequency = str(_field(row, "FREQUENCY_STR") or "")
         if name or frequency:
             return name, frequency
     return "", ""
@@ -67,8 +92,8 @@ def describe_series(payload: object) -> tuple[str, str]:
 def parse_observations(payload: object) -> list[tuple[date, Decimal]]:
     found: list[tuple[date, Decimal]] = []
     for row in _items(payload):
-        raw_day = row.get("Tarih") or row.get("tarih")
-        raw_value = row.get("TP_TRY_MT01")
+        raw_day = _field(row, "Tarih")
+        raw_value = _field(row, "TP_TRY_MT01")
         if raw_value is None:
             raw_value = row.get(SERIES)
         if not raw_day or raw_value in (None, "", "null"):
@@ -89,8 +114,50 @@ def _snippet(text: str, key: str) -> str:
     return " ".join(hidden.split())[:200]
 
 
-def _fetch(path: str, key: str, *, kind: str, span: str = "-") -> object:
-    """İstek ve cevabı teşhis için loglar. Anahtar değeri hiçbir satıra yazılmaz."""
+def _reason(exc: BaseException, key: str) -> str:
+    """Bağlantı hatasının asıl sebebi: URLError.reason (zaman aşımı, DNS, red...). Adres yazılmaz."""
+    reason = exc.reason if isinstance(exc, urllib.error.URLError) else exc
+    if isinstance(reason, BaseException):
+        text = f"{type(reason).__name__}: {reason}"
+    else:
+        text = str(reason)
+    return _snippet(text, key)
+
+
+def _open(request: urllib.request.Request, key: str, kind: str) -> tuple[object, str, str]:
+    """Bağlantı düzeyindeki hatada bir kez daha dener. HTTP cevabı (403 vb.) tekrar edilmez."""
+    for attempt in range(1, ATTEMPTS + 1):
+        started = _clock()
+        try:
+            with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+                status = getattr(response, "status", None)
+                headers = getattr(response, "headers", None)
+                content_type = headers.get("Content-Type", "") if headers is not None else ""
+                text = response.read().decode("utf-8", errors="replace")
+                return status, content_type, text
+        except urllib.error.HTTPError:
+            raise
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            logger.info(
+                "EVDS bağlantı hatası tür=%s deneme=%s/%s host=%s süre=%.1fs timeout=%ss "
+                "hata=%s sebep=%s",
+                kind,
+                attempt,
+                ATTEMPTS,
+                _HOST,
+                _clock() - started,
+                TIMEOUT_SECONDS,
+                type(exc).__name__,
+                _reason(exc, key),
+            )
+            if attempt == ATTEMPTS:
+                raise
+            _pause(RETRY_PAUSE_SECONDS)
+    raise AssertionError("ulaşılmaz")
+
+
+def _fetch(path: str, key: str, *, kind: str, span: str = "yok (meta veri)") -> object:
+    """İstek ve cevabı teşhis için loglar. Anahtar değeri ve tam adres hiçbir satıra yazılmaz."""
     logger.info(
         "EVDS istek tür=%s seri=%s aralık=%s key başlığı=%s",
         kind,
@@ -103,11 +170,7 @@ def _fetch(path: str, key: str, *, kind: str, span: str = "-") -> object:
         headers={"key": key, "User-Agent": "befrom"},
     )
     try:
-        with urllib.request.urlopen(request, timeout=20) as response:
-            status = getattr(response, "status", None)
-            headers = getattr(response, "headers", None)
-            content_type = headers.get("Content-Type", "") if headers is not None else ""
-            text = response.read().decode("utf-8", errors="replace")
+        status, content_type, text = _open(request, key, kind)
     except urllib.error.HTTPError as exc:
         try:
             body = exc.read().decode("utf-8", errors="replace")
@@ -167,7 +230,12 @@ def refresh_deposit(repo, today: date) -> str | None:
         logger.info("EVDS gözlem sayısı %s", len(rows))
         return None
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError) as exc:
-        logger.info("EVDS erişilemedi: %s", type(exc).__name__)
+        logger.info(
+            "EVDS erişilemedi: %s sebep=%s host=%s",
+            type(exc).__name__,
+            _reason(exc, key),
+            _HOST,
+        )
         return NOTICE
     except Exception as exc:
         logger.info("EVDS okunamadı: %s", type(exc).__name__)

@@ -19,14 +19,16 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
   sayımları YALNIZ is_final=true satırları sayar; 5/10 (kripto 7/14) satırları
   ara bilgidir.
 
-## Sıradaki adımlar (19.12.2026 itibarıyla)
+## Sıradaki adımlar (21.12.2026 itibarıyla)
 1. Faz 2A düzeltmesi (3 dilim) ve uçtan uca Telegram testi: tamamlandı (15.12)
-2. Faz 2B 1. tur düzeltmeleri: tamamlandı, yalnız EVDS canlı teyidi kaldı (16.12 09:00 logu)
+2. Faz 2B 1. tur düzeltmeleri: tamamlandı, yalnız EVDS kaldı: anahtar gidiyor ama
+   GitHub runner'dan bağlantı kurulamıyor (20.12); "Kaynak tanı" elle çalıştırılacak
+   (bkz. 1. tur düzeltmeleri, EVDS)
 3. Faz 2C yedekleme: tamamlandı (15.12)
 4. Faz 2B 2. tur, dilim sırası: a1 ✅ → a2 ✅ → fiyat ölçeği ✅ → c (Portföyüm
    fiyat tarihi) → b (takip bloğu) → f (USD/TRY çapraz kontrol) → e (haftalık
-   karne) → d (stop uyarıları) → g (eski view temizliği); ~21.12 mum
-   karşılaştırması
+   karne) → d (stop uyarıları) → g (eski view temizliği) → fikir: Telegram
+   "Şimdi yeniden çalıştır" butonu; ~21.12 mum karşılaştırması
 5. Faz 3 geriye dönük test (öne alındı, 2B 2. turdan hemen sonra)
 6. İzleme sürer; 4-8 hafta sonunda gerçek para kararı (Temel kurallar'daki
    gerçek para kuralına bağlı)
@@ -117,7 +119,38 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       (15.12): EVDS_API_KEY GitHub secret'ı hiç tanımlanmamıştı, log
       'key başlığı=yok'. 15.12 akşamı anahtar alındı ve eklendi. 16.12 09:00
       logunda seri adı/satır sayısı görülünce kapanır; hâlâ 'yok' derse
-      scan.yml env eşlemesi kontrol edilir.
+      scan.yml env eşlemesi kontrol edilir. 243f4f3 ile eşleme düzeldi:
+      20.12 09:00 logu 'key başlığı=var', ~21 sn sonra 'erişilemedi:
+      URLError' (HTTP cevabı yok). Bağlantı teşhisi ✅ tamamlandı (21.12, bu commit):
+      * Adres doğru: kod zaten evds3.tcmb.gov.tr/igmevdsms-dis'e gidiyor,
+        anahtar 'key' başlığında. EVDS 3 "Web Service and API Usage"
+        kılavuzundan (showDocument?docId=16) teyit edildi; anahtarsız/yanlış
+        anahtar 403 döner. Kılavuz alan adlarını Serie_Code/Serie_Name/
+        Frequency_Str diye yazıyor; okuma artık büyük/küçük harf duyarsız.
+      * 'aralık=-' normal: serieList yalnız type ve code alır (kılavuz V.c);
+        log 'aralık=yok (meta veri)' yazar. Tarih yalnız series çağrısında.
+      * ~21 sn = eski 20 sn timeout + tek deneme: bağlantı kurulamadan zaman
+        aşımı. Aynı istek yerelden (TR) 0,1 sn'de 403 döndü (anahtarsız),
+        evds2 ve www.tcmb.gov.tr de açık. En güçlü açıklama TCMB'nin ABD/
+        Azure IP'lerini (GitHub runner) düşürmesi; henüz kesin değil.
+      * Loga eklendi: hata türü, e.reason (ör. 'TimeoutError: timed out'),
+        host, deneme, geçen süre, timeout. Anahtar ve tam adres yazılmaz.
+      * Açık timeout 15 sn + bağlantı hatasında 1 yeniden deneme (3 sn ara);
+        HTTP cevabı (403 vb.) tekrar edilmez. En kötü ek süre ~33 sn.
+      * Ayırt etmek için: "Kaynak tanı" workflow'una (elle) 'EVDS erişim
+        (anahtarsız)' adımı (src/data/evds_probe.py): evds3, evds2 ve
+        www.tcmb.gov.tr için DNS, TCP 443 süresi, HTTP kodu. evds3 403 →
+        erişim var, sorun başka; evds3 zaman aşımı ama tcmb açık → EVDS'ye
+        özgü engel; hepsi zaman aşımı → kurum düzeyinde IP/ülke engeli.
+      * Engel kesinleşirse seçenekler (UYGULANMADI, karar bekliyor):
+        (1) Cloudflare Worker'dan çekmek: anahtar Worker secret'ı olur,
+        günlük cron yeter (seri haftalık); ama CF çıkış IP'leri de yurt
+        dışı, aynı engele takılabilir: önce Worker'dan anahtarsız tek
+        istekle denenir. (2) TR'de self-hosted runner veya küçük VPS:
+        kesin çözüm, bakım/maliyet var. (3) Elle giriş: seri haftalık,
+        Telegram komutu veya yerelden çalışan bir betikle oran yazılır.
+        Hepsinde ölçüm tanımı değişmez; veri yokken deposit_return_pct
+        NULL kalır.
 - [x] AHGAZ gölge girişi: Kod doğru: giriş sonraki mumun açılışı (a9b7464
       testi). Yahoo'da 04.12 açılışı 46,24 ve 03.12 kapanışına eşit (04.12
       low da 46,24); veri tesadüfü. ALARK/BRSAN girişleri açılışla doldu
@@ -208,7 +241,7 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       evaluate her koşuda karar satırı olmayan sinyale pending açar, ardından
       mevcut süre kuralı uygular (AHGAZ → Süresi doldu); idempotent, sayısı
       run_logs.notes'a yazılır.
-- [x] Fiyat ölçeği ✅ tamamlandı (19.12, bu commit; migration
+- [x] Fiyat ölçeği ✅ tamamlandı (19.12, 8f95754; migration
       0010_price_scale). Sorun: Yahoo yf.download(auto_adjust=True)
       temettü/bedelsiz sonrası 2 yıllık geçmişi geriye dönük ölçekler;
       upsert_prices eski mumların üzerine yazar; saklanan mutlak fiyatlar
@@ -246,6 +279,12 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       sütun sonraki dilimde silinir; migration ve Worker aynı commit. a2'den
       sonra Worker v_missed_signals'ı ve v_signal_report.unanswered'ı okumuyor;
       ikisi g dilimiyle silinecek (signal_outcomes silinmez, arşiv).
+      g dilimi notu (21.12): v_signal_report'taki eski "unanswered" kolonu
+      canlıda 1 gösteriyor, karne okumuyor; g'de temizlenecek.
+- [ ] Fikir (g'den sonra): Telegram'a "Şimdi yeniden çalıştır" butonu.
+      Worker workflow_dispatch tetikler, yalnız evaluate modu; günde birkaç
+      kez sınırı; zamanlanmış koşu sırasında kilitli; yalnız kapanmış mumu
+      ölçer (açık mum ölçülmez).
 - [ ] TCMB resmi USD/TRY kuru (EVDS) ile Yahoo USDTRY=X çapraz kontrolü; fark
       eşiği aşarsa veri uyarısı (dolar ve gram altın kıyası için). Eşik %2,
       yalnız uyarı, gümüş sinyali engellenmez; hafta sonu/tatilde en son
@@ -310,6 +349,8 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 - Neon ücretsiz planda geçmiş saklama 6 saat; asıl geri dönüş haftalık yedek.
 - EVDS anahtarı: evds3.tcmb.gov.tr → giriş → kullanıcı adı → Profilim → API Key
   Kopyala; GitHub secret EVDS_API_KEY. İstek 'key' HTTP başlığıyla.
+  Resmi kılavuz: evds3.tcmb.gov.tr/igmevdsms-dis/documents/showDocument?docId=16
+  (EN) ; erişim tanısı: "Kaynak tanı" workflow'u (elle, anahtarsız).
 - GitHub secret'ları (14): BACKUP_PASSPHRASE, BUDGET_TRY, CLOUDFLARE_ACCOUNT_ID,
   CLOUDFLARE_API_TOKEN, DATABASE_URL, EVDS_API_KEY, HC_PING_BACKUP,
   HC_PING_BIST, HC_PING_CRYPTO, HC_PING_EVALUATE, TELEGRAM_CHAT_ID,
