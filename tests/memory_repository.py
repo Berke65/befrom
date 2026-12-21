@@ -59,8 +59,6 @@ class MemoryRepository:
         self.issues: list[dict] = []
         # v_positions karşılığı: asset_id -> RealPosition (testler doldurur).
         self.real: dict[int, object] = {}
-        # v_realized_pnl karşılığı: (satış sayısı, toplam K/Z).
-        self.realized: tuple[int, Decimal | None] = (0, None)
         self.fail_tracking = False
 
     def add_asset(
@@ -390,62 +388,6 @@ class MemoryRepository:
                 row.closed_notified_at = None
                 released += 1
         return released
-
-    def weekly_report_data(self, week_start: date, week_end: date):
-        from src.notify.report import FinalRow, RandomRow, WeeklyData
-
-        decisions = [
-            self._decision_status(signal.id)
-            for signal in sorted(self.signals, key=lambda item: item.id)
-            if week_start <= signal.signal_date <= week_end
-        ]
-        finals = []
-        for (signal_id, _horizon), result in sorted(self.results.items()):
-            if not result.is_final:
-                continue
-            signal = next(item for item in self.signals if item.id == signal_id)
-            asset = next(item for item in self.assets if item.id == signal.asset_id)
-            finals.append(
-                FinalRow(
-                    signal_id=signal_id,
-                    symbol=asset.symbol,
-                    asset_type=asset_type_value(asset.asset_type),
-                    decision_status=self._decision_status(signal_id),
-                    signal_date=signal.signal_date,
-                    exit_date=result.exit_date,
-                    exit_reason=result.exit_reason,
-                    net_return_pct=result.net_return_pct,
-                    benchmark_return_pct=result.benchmark_return_pct,
-                    deposit_return_pct=result.deposit_return_pct,
-                    is_success=result.is_success,
-                )
-            )
-        open_count = 0
-        for signal in self.signals:
-            row = self._shadow(signal.id)
-            if row is None or row.state.status != "closed":
-                open_count += 1
-        randoms = []
-        for row in self.paper:
-            if row.book != "random" or row.state.status != "closed":
-                continue
-            mark = self.marks.get(row.position_id)
-            randoms.append(
-                RandomRow(
-                    asset_type=row.state.asset_type,
-                    signal_date=row.state.signal_date,
-                    net_return_pct=None if mark is None else mark.net_return_pct,
-                )
-            )
-        count, total = self.realized
-        return WeeklyData(
-            week_decisions=decisions,
-            finals=finals,
-            open_count=open_count,
-            random_closed=randoms,
-            realized_count=count,
-            realized_pnl=total,
-        )
 
     def list_results(self) -> dict:
         from src.evaluation.measure import StoredResult

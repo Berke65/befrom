@@ -19,12 +19,7 @@ REQUIRED = {
         "TELEGRAM_TOKEN",
         "TELEGRAM_CHAT_ID",
         "BUDGET_TRY",
-        "HC_PING_BIST",
-        "HC_PING_CRYPTO",
-        "HC_PING_EVALUATE",
-        "HC_PING_REPORT",
     ),
-    "python -m src.notify.ci_alert": ("TELEGRAM_TOKEN", "TELEGRAM_CHAT_ID"),
     "python -m src.data.evds_sync": ("DATABASE_URL", "EVDS_API_KEY"),
 }
 
@@ -35,11 +30,7 @@ READ_BY = {
     "TELEGRAM_TOKEN": "src/config.py",
     "TELEGRAM_CHAT_ID": "src/config.py",
     "BUDGET_TRY": "src/config.py",
-    "HC_PING_REPORT": "src/config.py",
 }
-
-# Aynı adı okuyan ikinci yer (alert işi Settings kullanmaz).
-ALSO_READ_BY = {"HC_PING_REPORT": "src/notify/ci_alert.py"}
 
 
 def _steps(command: str) -> list[tuple[str, dict[str, str]]]:
@@ -73,21 +64,3 @@ def test_secret_variables_are_mapped_where_the_code_runs(command: str) -> None:
 def test_the_code_reads_the_same_names(name: str) -> None:
     text = Path(READ_BY[name]).read_text(encoding="utf-8")
     assert f'"{name}"' in text, f"{READ_BY[name]} {name} okumuyor"
-
-
-@pytest.mark.parametrize("name", sorted(ALSO_READ_BY))
-def test_the_alert_reads_the_same_names(name: str) -> None:
-    text = Path(ALSO_READ_BY[name]).read_text(encoding="utf-8")
-    assert f'"{name}"' in text, f"{ALSO_READ_BY[name]} {name} okumuyor"
-
-
-SCAN_PINGS = ("HC_PING_BIST", "HC_PING_CRYPTO", "HC_PING_EVALUATE", "HC_PING_REPORT")
-
-
-def test_scan_alert_maps_every_scan_ping_including_report() -> None:
-    """scan.yml'in alert adımı tarama ve karne modlarına fail pingi atar (yedeğinki backup.yml'de)."""
-    steps = [item for item in _steps("python -m src.notify.ci_alert") if item[0].startswith("scan.yml")]
-    assert steps
-    for label, env in steps:
-        for name in SCAN_PINGS:
-            assert env.get(name, "").strip() == f"${{{{ secrets.{name} }}}}", f"{label}: {name}"

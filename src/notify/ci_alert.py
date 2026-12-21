@@ -38,7 +38,6 @@ def _urls() -> dict[str, str | None]:
         "crypto": optional("HC_PING_CRYPTO"),
         "evaluate": optional("HC_PING_EVALUATE"),
         "backup": optional("HC_PING_BACKUP"),
-        "report": optional("HC_PING_REPORT"),
     }
 
 
@@ -72,7 +71,7 @@ def notify_test_failure(mode: str) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Başarısız test uyarısı")
-    parser.add_argument("--mode", required=True, choices=["bist", "crypto", "evaluate", "all", "backup", "report"])
+    parser.add_argument("--mode", required=True, choices=["bist", "crypto", "evaluate", "all", "backup"])
     args = parser.parse_args(argv)
     notify_test_failure(args.mode)
     return 0

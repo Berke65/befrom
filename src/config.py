@@ -155,7 +155,6 @@ class Settings:
     hc_ping_bist: str | None = None
     hc_ping_crypto: str | None = None
     hc_ping_evaluate: str | None = None
-    hc_ping_report: str | None = None
 
 
 def normalize_database_url(url: str) -> str:
@@ -199,5 +198,4 @@ def get_settings() -> Settings:
         hc_ping_bist=_optional_env("HC_PING_BIST"),
         hc_ping_crypto=_optional_env("HC_PING_CRYPTO"),
         hc_ping_evaluate=_optional_env("HC_PING_EVALUATE"),
-        hc_ping_report=_optional_env("HC_PING_REPORT"),
     )

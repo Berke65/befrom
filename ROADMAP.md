@@ -32,9 +32,8 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
    (bkz. 1. tur düzeltmeleri, EVDS)
 3. Faz 2C yedekleme: tamamlandı (15.12)
 4. Faz 2B 2. tur, dilim sırası: a1 ✅ → a2 ✅ → fiyat ölçeği ✅ → c (Portföyüm
-   fiyat tarihi) ✅ → b (takip bloğu) ✅ → e (haftalık karne) ✅ → d (stop
-   uyarıları) → f (USD/TRY çapraz kontrol; TCMB erişim teşhisini bekliyor, bu
-   yüzden 21.12'de d'nin arkasına alındı) → g (eski view temizliği) → fikir: Telegram
+   fiyat tarihi) ✅ → b (takip bloğu) ✅ → f (USD/TRY çapraz kontrol) → e (haftalık
+   karne) → d (stop uyarıları) → g (eski view temizliği) → fikir: Telegram
    "Şimdi yeniden çalıştır" butonu; ~21.12 mum karşılaştırması
 5. Faz 3 geriye dönük test (öne alındı, 2B 2. turdan hemen sonra)
 6. İzleme sürer; 4-8 hafta sonunda gerçek para kararı (Temel kurallar'daki
@@ -77,7 +76,7 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 - [x] Testsiz canlı iş yeşil (12-15.12 tüm slotlar zamanında ve yeşil)
 - [x] healthchecks cron moduna geçti (Europe/Istanbul, 15.12):
       bist 30 18 * * 1-5 / 3 sa, crypto 0 9,21 * * * / 90 dk,
-      evaluate 0 19 * * * / 90 dk; report 0 20 * * 0 / 90 dk (21.12)
+      evaluate 0 19 * * * / 90 dk
 
 ## Faz 2A: Etkileşim
 - [x] Cloudflare Worker: Telegram webhook, butonlara anında cevap
@@ -220,7 +219,7 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       karakter sınırında bölünür. Hesap gölgeyle aynı kural, ayrı hesap yok.
 - [x] Takibi biten sinyal: stop veya vade dolunca bir kez sonuç satırı
       ("ALARK takibi bitti: stop, 14 günde -%5,2, alsaydın -167 TL")
-- b ✅ tamamlandı (21.12, bd3c86c; CI Test #57 ve deploy Worker #18 yeşil). Migration yok
+- b ✅ tamamlandı (21.12, bu commit; push edilmedi). Migration yok
   (paper_positions.closed_notified_at 0009'dan beri vardı, ilk kez kullanıldı);
   Worker'a dokunulmadı. Kod: src/notify/tracking.py (saf metin),
   Repository.list_tracking / real_positions / finals_without_shadow /
@@ -287,42 +286,11 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 - [ ] Stop uyarıları butonlu, yalnız gerçekten tutulan pozisyonlar için:
       [Sattım] gerçek pozisyonu kapatır (gölgeye dokunmaz), fiyat/lot sorar;
       [Tutuyorum] o günün uyarısını kapatır; aynı uyarı günde bir kez
-- [x] Haftalık karne (pazar 20:00, son 21:00; yedek cron 0 17 * * 0 UTC;
+- [ ] Haftalık karne (pazar 20:00, son 21:00; yedek cron 0 17 * * 0 UTC;
       healthchecks report check cron 0 20 * * 0 Europe/Istanbul grace 90 dk,
       HC_PING_REPORT): tutma oranı, ortalama getiri, kıyaslar, en iyi/en kötü,
       kural bazında başarı, senin seçimlerin vs sistem, 50 sonuç altında
-      güvenilmezlik uyarısı. e ✅ tamamlandı (21.12, bu commit; push
-      edilmedi). Migration yok.
-  * Zamanlama: "report" slotu src/jobs/calendar.py RULES ve
-    worker/src/schedule.ts'te (CI ikisini karşılaştırır); yeni test takvimdeki
-    her cron'un workflow schedule'ında ve iki "Mod" case'inde olduğunu
-    kontrol eder (önceden yoktu). Worker scan.yml'e mode=report gönderir;
-    scan.yml mode seçeneklerinde report var (yoksa 422). run_slots ile
-    idempotent; yedek cron aynı slotu almaz, 21:00 sonrası backup_gate atlar.
-    HC_PING_REPORT scan.yml'in Çalıştır ve Test uyarısı adımlarında;
-    test_workflow_secrets kapsıyor. Elle "all" koşusunda karne GİTMEZ.
-  * report modu yalnız okur: tarama, evaluate, EVDS yenilemesi, gölge senkronu
-    yok. Hafta = slotun planlanan gününün pazartesi→pazarı. Okuma/metin
-    hatasında yarım karne gönderilmez; koşu düşer (healthchecks fail, alert).
-  * Kaynaklar: resmi sonuçlar signal_results (is_final) + v_signal_tracking;
-    bu hafta ve açık takip v_signal_tracking; rastgele kapanmış book='random'
-    (tek istisna, kullanıcı kararı); gerçek işlemler v_realized_pnl. Ortalamalar
-    basit aritmetik. Kıyas/mevduat yalnız dolu sonuçlardan, "(X/Y sonuçta)";
-    hiç yoksa "veri yok". Kıyası olmayan sonuç is_success'te başarısız
-    sayılır; karnede "(K sonuçta kıyas yok, başarısız sayıldı)" yazılır.
-  * Rastgele eşleşmesi tarih + sınıf ile: random satırında sinyal/grup
-    bağlantısı yok (signal_id NULL). Yalnız resmi sonucu olan sinyallerin
-    (sınıf, gün) çiftlerindeki kapanan rastgeleler sayılır; aynı gün/sınıfta
-    henüz sonuçlanmamış sinyal varsa o günün tüm kapanan rastgeleleri girer.
-    Kesin eşleşme için ileride random satırına grup bağlantısı (migration).
-  * Seçimlerin vs sistem: resmi sonuçlar Aldıkların / Almadıkların / Karar
-    yok / Tümü (öneri lotuyla, komisyon dahil) + gerçek işlemlerin
-    gerçekleşen K/Z'si + komisyon notu (her karnede). Kural bazında başarı
-    ve kural değişikliği önerisi YOK (kullanıcı kararı; kural bazında başarı
-    50 sonuç birikince ayrı dilimde). Ek: en iyi/en kötü, sınıf bazında.
-  * Resmi sonuç 0 iken: Bu hafta + açık takip + "Resmi sonuç henüz yok ..." +
-    gerçek işlem satırı + komisyon notu + "Örneklem küçük (0/50)".
-  * Worker Karne'deki "yakında" satırı → "her pazar 20:00'de mesajla gelir."
+      güvenilmezlik uyarısı
 - [ ] Reel getiri: EVDS'den TÜFE (aylık) çekilir; karnede sonuçlar
       enflasyondan arındırılmış olarak da gösterilir (mevduat kıyasının
       tamamlayıcısı).
@@ -387,9 +355,7 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 - [ ] Gerçek işlem komisyonu bu turun kapsamı dışında: Worker butonla alışta
       fee=0 yazıyor. Bu sürdükçe karnedeki "senin seçimlerin vs sistem"
       karşılaştırması sistem aleyhine eşitsizdir (sistem komisyon dahil,
-      gerçek işlemler komisyonsuz); karnede bu tek satırla belirtilir
-      (e diliminden beri her karnede yazılıyor; takip bloğunda "Senin"
-      satırı da "komisyonsuz" der).
+      gerçek işlemler komisyonsuz); karnede bu tek satırla belirtilir.
 
 ## Faz 3: Öğrenme
 - [ ] Geriye dönük test (backtesting.py / vectorbt), komisyon dahil,
@@ -458,7 +424,7 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
   Kopyala; GitHub secret EVDS_API_KEY. İstek 'key' HTTP başlığıyla.
   Resmi kılavuz: evds3.tcmb.gov.tr/igmevdsms-dis/documents/showDocument?docId=16
   (EN) ; erişim tanısı: "Kaynak tanı" workflow'u (elle, anahtarsız).
-- GitHub secret'ları (15): BACKUP_PASSPHRASE, BUDGET_TRY, CLOUDFLARE_ACCOUNT_ID,
+- GitHub secret'ları (14): BACKUP_PASSPHRASE, BUDGET_TRY, CLOUDFLARE_ACCOUNT_ID,
   CLOUDFLARE_API_TOKEN, DATABASE_URL, EVDS_API_KEY, HC_PING_BACKUP,
-  HC_PING_BIST, HC_PING_CRYPTO, HC_PING_EVALUATE, HC_PING_REPORT, TELEGRAM_CHAT_ID,
+  HC_PING_BIST, HC_PING_CRYPTO, HC_PING_EVALUATE, TELEGRAM_CHAT_ID,
   TELEGRAM_TOKEN, TELEGRAM_WEBHOOK_SECRET, WORKER_GITHUB_TOKEN.
