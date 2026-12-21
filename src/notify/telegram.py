@@ -46,6 +46,8 @@ class Outgoing:
     # = closed_stamp). Gönderilemezse runner iddiayı geri alır.
     closed_position_ids: tuple[int, ...] = ()
     closed_stamp: datetime | None = None
+    # Stop uyarısı: bu mesajla iddia edilen stop_alerts satırları. Gönderilemezse silinir.
+    stop_alert_ids: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)

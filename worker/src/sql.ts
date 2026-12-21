@@ -479,6 +479,39 @@ SELECT
   };
 }
 
+/**
+ * "Tutuyorum": stop uyarısını o günden itibaren 5 seans susturur (seans sayımı
+ * Python'da). Yalnız 'stop' satırı ve henüz susturulmamışsa yazar.
+ */
+export function holdAlert(updateId: number, alertId: number, today: string): Query {
+  return {
+    text: `${CLAIM},
+target AS (
+    SELECT sa.id, sa.asset_id, a.symbol, a.asset_type::text AS asset_type
+    FROM stop_alerts sa
+    JOIN assets a ON a.id = sa.asset_id
+    WHERE sa.id = $2::bigint AND sa.kind = 'stop'
+),
+updated AS (
+    UPDATE stop_alerts
+    SET snoozed_on = $3::date, snoozed_update_id = $1::bigint
+    WHERE id = $2::bigint
+      AND kind = 'stop'
+      AND snoozed_on IS NULL
+      AND EXISTS (SELECT 1 FROM claimed)
+    RETURNING id
+)
+SELECT
+    EXISTS (SELECT 1 FROM claimed) AS claimed,
+    EXISTS (SELECT 1 FROM updated) AS applied,
+    EXISTS (SELECT 1 FROM target) AS found,
+    (SELECT asset_id FROM target) AS asset_id,
+    (SELECT symbol FROM target) AS symbol,
+    (SELECT asset_type FROM target) AS asset_type`,
+    values: [updateId, alertId, today],
+  };
+}
+
 export function workerSqlCatalog(): SqlCatalogEntry[] {
   return [
     { name: "REVISION_SQL", query: { text: REVISION_SQL, values: [] } },
@@ -501,6 +534,7 @@ export function workerSqlCatalog(): SqlCatalogEntry[] {
     },
     { name: "skipDecision", query: skipDecision(1, 1, 1) },
     { name: "undoDecision", query: undoDecision(1, 1) },
+    { name: "holdAlert", query: holdAlert(1, 1, "2026-12-21") },
     {
       name: "saveChat",
       query: saveChat({

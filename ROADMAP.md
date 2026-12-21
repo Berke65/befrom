@@ -33,7 +33,7 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 3. Faz 2C yedekleme: tamamlandı (15.12)
 4. Faz 2B 2. tur, dilim sırası: a1 ✅ → a2 ✅ → fiyat ölçeği ✅ → c (Portföyüm
    fiyat tarihi) ✅ → b (takip bloğu) ✅ → e (haftalık karne) ✅ → d (stop
-   uyarıları) → f (USD/TRY çapraz kontrol; TCMB erişim teşhisini bekliyor, bu
+   uyarıları) ✅ → f (USD/TRY çapraz kontrol; TCMB erişim teşhisini bekliyor, bu
    yüzden 21.12'de d'nin arkasına alındı) → g (eski view temizliği) → fikir: Telegram
    "Şimdi yeniden çalıştır" butonu; ~21.12 mum karşılaştırması
 5. Faz 3 geriye dönük test (öne alındı, 2B 2. turdan hemen sonra)
@@ -284,15 +284,42 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       dahil, süresi dolanlar "süresi doldu" etiketiyle (a2, fe74fca)
 - [x] Sinyal detayı: giriş, bugün, en yüksek/en düşük, stop durumu, kıyaslar
       (a2, fe74fca)
-- [ ] Stop uyarıları butonlu, yalnız gerçekten tutulan pozisyonlar için:
-      [Sattım] gerçek pozisyonu kapatır (gölgeye dokunmaz), fiyat/lot sorar;
-      [Tutuyorum] o günün uyarısını kapatır; aynı uyarı günde bir kez
+- [x] Stop uyarıları butonlu, yalnız gerçekten tutulan pozisyonlar için
+      (v_positions; gölge/rastgele değil). d ✅ tamamlandı (21.12, bu commit;
+      push edilmedi). Migration 0011_stop_alerts (yalnız yeni tablo), Worker
+      EXPECTED_REVISION 0011. Şu an gerçek pozisyon yok: canlıda görünür etki yok.
+  * Etkin stop: pozisyon dönemindeki (lot en son sıfıra indikten sonra)
+    sinyale bağlı alımların stoplarından gerçek ölçekte EN YÜKSEĞİ
+    (signals.suggested_stop_price × gölge scale_factor; NULL → 1). Ölçek ≠ 1
+    ise mesajda öneri ölçeğindeki stop ve çarpan yazılır.
+  * Elle (sinyalsiz) alım: stop uydurulmaz; dönem başına bir kez "stop yok"
+    mesajı (butonsuz).
+  * Kırılım penceresi: dönemin son uyarısının mumundan (yoksa dönem başından)
+    sonraki mumlar, en fazla son 5 seans (kripto 5 gün). Tetik: en düşük
+    low ≤ etkin stop. Kırılım günü yazılır; en yeni mum değilse "(tarama
+    kaçmış olabilir)". Gap'te açılış satırı.
+  * Tekrar: aynı TR günü ve aynı mum için en fazla bir uyarı (iki unique
+    index); sonra ancak en düşük low ≤ son uyarı low'u × 0,97 (basamak,
+    susturmayı deler) ya da 5 seans geçince.
+  * [Sattım] mevcut s:{asset_id} satış akışı (fiyat/lot sorar, gölgeye
+    dokunmaz). [Tutuyorum] h:{alert_id}: 5 seans susturur (eski tanım "o günün
+    uyarısını kapatır" kullanıcı kararıyla değişti); Worker holdAlert SQL'i
+    processed_updates claim deseninde, workerSqlCatalog'da.
+  * Bir kez gönder: satır gönderimden önce yazılır (claim), Telegram
+    gönderemezse silinir (susturulmuş satıra dokunulmaz). Okuma hatası
+    taramayı düşürmez: errors stage "stop_uyari".
+  * Her BIST ve kripto taramasında run_logs.notes'a "stop kontrolü (...): N
+    gerçek pozisyon, M bağlı stop, K stopsuz, U uyarı, S susturulmuş" (0
+    pozisyonda da; canlı kanıt).
+  * Kalan sınırlar: geriye bakış 5 seans (daha uzun kaçan tarama eski kırılımı
+    görmez); gerçek alımlar komisyonsuz; bedelsiz/bölünmede lot sapar (Gerçek
+    para öncesi zorunlu); Telegram teslim edip hata dönerse bir kez çift
+    uyarı mümkün.
 - [x] Haftalık karne (pazar 20:00, son 21:00; yedek cron 0 17 * * 0 UTC;
       healthchecks report check cron 0 20 * * 0 Europe/Istanbul grace 90 dk,
       HC_PING_REPORT): tutma oranı, ortalama getiri, kıyaslar, en iyi/en kötü,
       kural bazında başarı, senin seçimlerin vs sistem, 50 sonuç altında
-      güvenilmezlik uyarısı. e ✅ tamamlandı (21.12, bu commit; push
-      edilmedi). Migration yok.
+      güvenilmezlik uyarısı. e ✅ tamamlandı (21.12, b7a8bcf). Migration yok.
   * Zamanlama: "report" slotu src/jobs/calendar.py RULES ve
     worker/src/schedule.ts'te (CI ikisini karşılaştırır); yeni test takvimdeki
     her cron'un workflow schedule'ında ve iki "Mod" case'inde olduğunu
@@ -420,6 +447,10 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
   Migration'ı yalnız deploy workflow'u uygular.
 - Worker SQL sorguları CI'da gerçek Postgres'e PREPARE edilerek test edilir;
   aynı parametre farklı tiplerde kullanılmaz, gerekirse açık cast.
+- Alembic head 0011_stop_alerts (21.12); Worker EXPECTED_REVISION aynı
+  (tests/test_worker_revision.py eşleşmeyi kontrol eder). Deploy önce alembic
+  upgrade, sonra Worker; arada Python işleri şema kontrolünde atlar, eski
+  Worker "Sistem güncelleniyor" der.
 - Slot, planlanan andan hesaplanır, çalışmanın başladığı andan değil.
 - Testler gerçek saate ve canlı veriye bağlı olamaz; saat parametreyle verilir.
 - Arife (21.12 rapor, düzeltme yok): holidays.country_holidays("TR") varsayılan
