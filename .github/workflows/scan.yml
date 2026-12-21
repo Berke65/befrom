@@ -12,6 +12,7 @@ on:
           - crypto
           - evaluate
           - all
+          - report
         default: all
       slot:
         description: Planlanan slot (boşsa elle çalıştırma)
@@ -25,6 +26,8 @@ on:
     - cron: "0 18 * * *"
     # Sonuç ölçme: her gün 19:00 TR
     - cron: "0 16 * * *"
+    # Haftalık karne: pazar 20:00 TR
+    - cron: "0 17 * * 0"
 
 permissions:
   contents: read
@@ -64,6 +67,7 @@ jobs:
               "30 15 * * 1-5") echo "mode=bist" >> "$GITHUB_OUTPUT" ;;
               "0 6 * * *"|"0 18 * * *") echo "mode=crypto" >> "$GITHUB_OUTPUT" ;;
               "0 16 * * *") echo "mode=evaluate" >> "$GITHUB_OUTPUT" ;;
+              "0 17 * * 0") echo "mode=report" >> "$GITHUB_OUTPUT" ;;
               *) echo "mode=all" >> "$GITHUB_OUTPUT" ;;
             esac
           fi
@@ -79,6 +83,7 @@ jobs:
           HC_PING_BIST: ${{ secrets.HC_PING_BIST }}
           HC_PING_CRYPTO: ${{ secrets.HC_PING_CRYPTO }}
           HC_PING_EVALUATE: ${{ secrets.HC_PING_EVALUATE }}
+          HC_PING_REPORT: ${{ secrets.HC_PING_REPORT }}
           TZ: Europe/Istanbul
           SCAN_EVENT: ${{ github.event_name }}
           SCAN_SCHEDULE: ${{ github.event.schedule }}
@@ -110,6 +115,7 @@ jobs:
               "30 15 * * 1-5") echo "mode=bist" >> "$GITHUB_OUTPUT" ;;
               "0 6 * * *"|"0 18 * * *") echo "mode=crypto" >> "$GITHUB_OUTPUT" ;;
               "0 16 * * *") echo "mode=evaluate" >> "$GITHUB_OUTPUT" ;;
+              "0 17 * * 0") echo "mode=report" >> "$GITHUB_OUTPUT" ;;
               *) echo "mode=all" >> "$GITHUB_OUTPUT" ;;
             esac
           fi
@@ -121,6 +127,7 @@ jobs:
           HC_PING_BIST: ${{ secrets.HC_PING_BIST }}
           HC_PING_CRYPTO: ${{ secrets.HC_PING_CRYPTO }}
           HC_PING_EVALUATE: ${{ secrets.HC_PING_EVALUATE }}
+          HC_PING_REPORT: ${{ secrets.HC_PING_REPORT }}
           SCAN_EVENT: ${{ github.event_name }}
           SCAN_SCHEDULE: ${{ github.event.schedule }}
           SCAN_SLOT: ${{ inputs.slot }}

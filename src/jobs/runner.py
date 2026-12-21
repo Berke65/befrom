@@ -40,9 +40,11 @@ from src.evaluation.measure import (
 from src.evaluation.outcomes import horizons_for
 from src.evaluation.reminders import follow_pending_decisions
 from src.evaluation.scale import detect_change, factor_text
+from src.jobs.calendar import parse_slot
 from src.jobs.slots import is_final_attempt
 from src.logging_setup import setup_logging
 from src.notify.healthchecks import ping_mode
+from src.notify.report import build_weekly_report, week_window
 from src.notify.telegram import (
     OutcomeLine,
     Outgoing,
@@ -745,6 +747,19 @@ def _held_candles(prices: dict[int, list], repo: Repository, row, today: date) -
     return count or None
 
 
+def weekly_report(
+    repo: Repository, *, slot: str | None, now: datetime, manual: bool = False
+) -> Outgoing:
+    """Haftanın karnesi. Hafta, slotun planlanan gününden (yoksa bugünden) gelir.
+
+    Okuma ya da metin hatası yükselir: yarım karne gönderilmez, koşu düşer.
+    """
+    reference = parse_slot(slot)[1].date() if slot else now.astimezone(TIMEZONE).date()
+    week_start, week_end = week_window(reference)
+    data = repo.weekly_report_data(week_start, week_end)
+    return Outgoing(text=build_weekly_report(data, week_start, week_end, manual=manual))
+
+
 CLOSED_BACKFILL_KEY = "tracking_closed_backfill"
 TRACKING_FAILED_TEXT = "⚠️ Takip bloğu okunamadı (ayrıntı run_logs'ta)."
 
@@ -828,6 +843,7 @@ def _hc_urls(settings: Settings) -> dict[str, str | None]:
         "bist": settings.hc_ping_bist,
         "crypto": settings.hc_ping_crypto,
         "evaluate": settings.hc_ping_evaluate,
+        "report": settings.hc_ping_report,
     }
 
 
@@ -902,64 +918,74 @@ def run(mode: str, *, slot: str | None = None, manual: bool = False) -> str:
             seed_rule_weights(repo)
             seed_settings(repo)
             now = datetime.now(TIMEZONE)
-            scans: list[tuple[ScanStats, list[str]]] = []
-            evaluated_outgoing: list[Outgoing] = []
-            defer_bist = bool(slot) and not manual and mode == "bist" and not is_final_attempt(slot, now)
-            deferred = False
-            if mode in {"bist", "all"}:
-                stats = _scan(
-                    repo,
-                    settings,
-                    "BIST",
-                    ["stock", "commodity"],
-                    defer_bist=defer_bist,
-                    manual=manual,
-                )
-                if stats.deferred:
-                    deferred = True
-                    if slot:
-                        repo.set_slot_status(slot, "waiting")
-                    if run_log is not None:
-                        _finish(repo, run_log, "waiting", 0, 0, [])
-                    session.commit()
-                    status = "success"
-                    hc_event = None
-                else:
+            if mode == "report":
+                # Karne yalnız okur: tarama, evaluate, EVDS ve gölge senkronu yok.
+                messages.append(weekly_report(repo, slot=slot, now=now, manual=manual))
+                status = "success"
+                if claimed and slot:
+                    repo.set_slot_status(slot, "done")
+                _finish(repo, run_log, status, 0, 0, [], notes)
+                session.commit()
+                hc_event = "success"
+            else:
+                scans: list[tuple[ScanStats, list[str]]] = []
+                evaluated_outgoing: list[Outgoing] = []
+                defer_bist = bool(slot) and not manual and mode == "bist" and not is_final_attempt(slot, now)
+                deferred = False
+                if mode in {"bist", "all"}:
+                    stats = _scan(
+                        repo,
+                        settings,
+                        "BIST",
+                        ["stock", "commodity"],
+                        defer_bist=defer_bist,
+                        manual=manual,
+                    )
+                    if stats.deferred:
+                        deferred = True
+                        if slot:
+                            repo.set_slot_status(slot, "waiting")
+                        if run_log is not None:
+                            _finish(repo, run_log, "waiting", 0, 0, [])
+                        session.commit()
+                        status = "success"
+                        hc_event = None
+                    else:
+                        scanned += stats.scanned
+                        created += stats.created
+                        errors.extend(stats.errors)
+                        scans.append((stats, ["stock", "commodity"]))
+                if not deferred and mode in {"crypto", "all"}:
+                    stats = _scan(repo, settings, "Kripto", ["crypto"], manual=manual)
                     scanned += stats.scanned
                     created += stats.created
                     errors.extend(stats.errors)
-                    scans.append((stats, ["stock", "commodity"]))
-            if not deferred and mode in {"crypto", "all"}:
-                stats = _scan(repo, settings, "Kripto", ["crypto"], manual=manual)
-                scanned += stats.scanned
-                created += stats.created
-                errors.extend(stats.errors)
-                scans.append((stats, ["crypto"]))
-            if not deferred and mode in {"evaluate", "all"}:
-                evaluated = _evaluate(repo, manual=manual)
-                errors.extend(evaluated.errors)
-                notes.extend(evaluated.notes)
-                evaluated_outgoing = evaluated.outgoing
-                logger.info("Tamamlanan ölçüm sayısı: %s", evaluated.created)
-            if not deferred:
-                notice = refresh_deposit(repo, now.date())
-                sync_shadow(repo, now.date(), notes)
-                sync_random(repo, now.date(), notes)
-                # Takip bloğu gölge senkronundan sonra kurulur (güncel mark'lar).
-                for scan_stats, scan_types in scans:
-                    failure = attach_tracking(repo, scan_stats, scan_types)
-                    if failure is not None:
-                        errors.append(failure)
-                    messages.extend(scan_stats.outgoing)
-                messages.extend(evaluated_outgoing)
-                if notice and repo.mark_notice_once("evds", now.date().isoformat()):
-                    messages.append(Outgoing(text=notice))
-                status = "partial" if errors else "success"
-                if claimed and slot:
-                    repo.set_slot_status(slot, "done")
-                _finish(repo, run_log, status, scanned, created, errors, notes)
-                session.commit()
-                hc_event = "success" if status == "success" else "fail"
+                    scans.append((stats, ["crypto"]))
+                if not deferred and mode in {"evaluate", "all"}:
+                    evaluated = _evaluate(repo, manual=manual)
+                    errors.extend(evaluated.errors)
+                    notes.extend(evaluated.notes)
+                    evaluated_outgoing = evaluated.outgoing
+                    logger.info("Tamamlanan ölçüm sayısı: %s", evaluated.created)
+                if not deferred:
+                    notice = refresh_deposit(repo, now.date())
+                    sync_shadow(repo, now.date(), notes)
+                    sync_random(repo, now.date(), notes)
+                    # Takip bloğu gölge senkronundan sonra kurulur (güncel mark'lar).
+                    for scan_stats, scan_types in scans:
+                        failure = attach_tracking(repo, scan_stats, scan_types)
+                        if failure is not None:
+                            errors.append(failure)
+                        messages.extend(scan_stats.outgoing)
+                    messages.extend(evaluated_outgoing)
+                    if notice and repo.mark_notice_once("evds", now.date().isoformat()):
+                        messages.append(Outgoing(text=notice))
+                    status = "partial" if errors else "success"
+                    if claimed and slot:
+                        repo.set_slot_status(slot, "done")
+                    _finish(repo, run_log, status, scanned, created, errors, notes)
+                    session.commit()
+                    hc_event = "success" if status == "success" else "fail"
     except Exception as exc:
         caught = exc
         status = "failed"

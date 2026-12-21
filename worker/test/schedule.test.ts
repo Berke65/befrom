@@ -45,6 +45,19 @@ describe("takvim", () => {
     expect(dueSlots(new Date("2026-12-21T01:00:00Z")).map((item) => item.job)).not.toContain("backup");
   });
 
+  it("lists the Sunday 20:00 report until 21:00 only on Sundays", () => {
+    // 27.12.2026 pazar; TR = UTC+3.
+    const start = dueSlots(new Date("2026-12-27T17:00:00Z")).find((item) => item.job === "report");
+    expect(start?.slot).toBe("report 2026-12-27 20:00");
+    expect(start?.final).toBe(false);
+    const last = dueSlots(new Date("2026-12-27T18:00:00Z")).find((item) => item.job === "report");
+    expect(last?.final).toBe(true);
+    expect(dueSlots(new Date("2026-12-27T18:15:00Z")).map((item) => item.job)).not.toContain("report");
+    expect(dueSlots(new Date("2026-12-27T16:45:00Z")).map((item) => item.job)).not.toContain("report");
+    expect(dueSlots(new Date("2026-12-26T17:00:00Z")).map((item) => item.job)).not.toContain("report");
+    expect(dueSlots(new Date("2026-12-28T17:00:00Z")).map((item) => item.job)).not.toContain("report");
+  });
+
   it("does not dispatch a finished slot or a run that started within 30 minutes", () => {
     const now = new Date("2026-12-04T16:00:00Z");
     expect(shouldDispatch({ status: "done", dispatchedAt: "2026-12-04T15:30:00Z" }, now, false)).toBe(false);
@@ -97,6 +110,11 @@ describe("dispatch", () => {
     expect(dispatchTarget({ job: "crypto", slot: "crypto 2026-12-20 09:00", final: false })).toEqual({
       workflow: "scan.yml",
       inputs: { mode: "crypto", slot: "crypto 2026-12-20 09:00" },
+    });
+    // scan.yml mode seçeneklerinde "report" olmalı (yoksa GitHub 422; tests/test_backup_gate.py).
+    expect(dispatchTarget({ job: "report", slot: "report 2026-12-27 20:00", final: false })).toEqual({
+      workflow: "scan.yml",
+      inputs: { mode: "report", slot: "report 2026-12-27 20:00" },
     });
   });
 

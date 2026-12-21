@@ -119,6 +119,8 @@ describe("menü metinleri", () => {
     expect(report).toContain("Almadın: 4");
     expect(report).toContain("Süresi doldu: 2");
     expect(report).toContain("Cevapsız: 1");
+    expect(report).toContain("Haftalık karne (sonuçlar, kıyaslar) her pazar 20:00'de mesajla gelir.");
+    expect(report).not.toContain("yakında");
   });
 
   it("parses menu callbacks and Istanbul dates", () => {

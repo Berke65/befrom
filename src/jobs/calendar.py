@@ -28,6 +28,7 @@ RULES: tuple[SlotRule, ...] = (
     SlotRule("bist", "weekdays", "18:30", "21:00", "30 15 * * 1-5"),
     SlotRule("evaluate", "daily", "19:00", "20:00", "0 16 * * *"),
     SlotRule("backup", "sunday", "04:00", "07:00", "0 1 * * 0"),
+    SlotRule("report", "sunday", "20:00", "21:00", "0 17 * * 0"),
 )
 
 

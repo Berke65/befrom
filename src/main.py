@@ -1,4 +1,4 @@
-"""Komut satırı girişi: python -m src.main --mode [bist|crypto|evaluate|all]"""
+"""Komut satırı girişi: python -m src.main --mode [bist|crypto|evaluate|all|report]"""
 
 from __future__ import annotations
 
@@ -21,8 +21,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--mode",
         required=True,
-        choices=["bist", "crypto", "evaluate", "all"],
-        help="bist: hisse ve gümüş, crypto: kripto, evaluate: sonuç ölçümü, all: üçü",
+        choices=["bist", "crypto", "evaluate", "all", "report"],
+        help=(
+            "bist: hisse ve gümüş, crypto: kripto, evaluate: sonuç ölçümü, all: üçü, "
+            "report: haftalık karne (all'a dahil değil)"
+        ),
     )
     args = parser.parse_args(argv)
     late = late_backup_line(
