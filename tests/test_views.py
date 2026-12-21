@@ -875,6 +875,9 @@ def test_weekly_report_data_on_postgres(db) -> None:
         final_asset = _asset(conn, "ALARK.IS")
         open_asset = _asset(conn, "TUPRS.IS")
         random_asset = _asset(conn, "RAND.IS")
+        # uq_paper_random_day: (book, asset_id, signal_date) random'da tekil. Açık satır
+        # aynı gün ve sınıfta ama başka varlıkta (canlıda place_random da böyle açar).
+        open_random_asset = _asset(conn, "RAND2.IS")
     session = Session(db)
     repo = Repository(session)
 
@@ -918,7 +921,7 @@ def test_weekly_report_data_on_postgres(db) -> None:
                             "day": date(2026, 11, 20), "net": Decimal("-10.4")})
     session.execute(paper, {"book": "random", "signal": None, "asset": random_asset, "status": "closed",
                             "day": date(2026, 11, 20), "net": Decimal("2.5")})
-    session.execute(paper, {"book": "random", "signal": None, "asset": random_asset, "status": "open",
+    session.execute(paper, {"book": "random", "signal": None, "asset": open_random_asset, "status": "open",
                             "day": date(2026, 11, 20), "net": Decimal("9")})
     session.commit()
     with db.begin() as conn:
