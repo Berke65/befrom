@@ -26,7 +26,7 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
    (bkz. 1. tur düzeltmeleri, EVDS)
 3. Faz 2C yedekleme: tamamlandı (15.12)
 4. Faz 2B 2. tur, dilim sırası: a1 ✅ → a2 ✅ → fiyat ölçeği ✅ → c (Portföyüm
-   fiyat tarihi) → b (takip bloğu) → f (USD/TRY çapraz kontrol) → e (haftalık
+   fiyat tarihi) ✅ → b (takip bloğu) → f (USD/TRY çapraz kontrol) → e (haftalık
    karne) → d (stop uyarıları) → g (eski view temizliği) → fikir: Telegram
    "Şimdi yeniden çalıştır" butonu; ~21.12 mum karşılaştırması
 5. Faz 3 geriye dönük test (öne alındı, 2B 2. turdan hemen sonra)
@@ -121,7 +121,7 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       logunda seri adı/satır sayısı görülünce kapanır; hâlâ 'yok' derse
       scan.yml env eşlemesi kontrol edilir. 243f4f3 ile eşleme düzeldi:
       20.12 09:00 logu 'key başlığı=var', ~21 sn sonra 'erişilemedi:
-      URLError' (HTTP cevabı yok). Bağlantı teşhisi ✅ tamamlandı (21.12, bu commit):
+      URLError' (HTTP cevabı yok). Bağlantı teşhisi ✅ tamamlandı (21.12, 45dfa06):
       * Adres doğru: kod zaten evds3.tcmb.gov.tr/igmevdsms-dis'e gidiyor,
         anahtar 'key' başlığında. EVDS 3 "Web Service and API Usage"
         kılavuzundan (showDocument?docId=16) teyit edildi; anahtarsız/yanlış
@@ -213,9 +213,35 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       karakter sınırında bölünür. Hesap gölgeyle aynı kural, ayrı hesap yok.
 - [ ] Takibi biten sinyal: stop veya vade dolunca bir kez sonuç satırı
       ("ALARK takibi bitti: stop, 14 günde -%5,2, alsaydın -167 TL")
-- [ ] Portföyüm: her pozisyonda son kapanışla güncel değer, gerçekleşmemiş
+- [x] Portföyüm: her pozisyonda son kapanışla güncel değer, gerçekleşmemiş
       kâr/zarar TL ve %, toplam portföy değeri ve nakit; fiyatın tarihi yazılır
-      (anlık değil, günlük kapanış)
+      (anlık değil, günlük kapanış). c ✅ tamamlandı (21.12, bu commit; push
+      edilmedi). Migration yok: v_positions.last_close_date 0009'dan beri var,
+      POSITIONS_SQL yalnız bu sütunu da okur (katalogda zaten, CI PREPARE eder);
+      Python şema kontrolü etkilenmez (alembic head 0010_price_scale kalır).
+      Ekran: "Son kapanış 200 TL (18.12 kapanışı)", altta "Fiyatlar günlük
+      kapanış, anlık değil." Bayatlık (worker/src/calendar.ts, Europe/Istanbul):
+      beklenen son kapanış Python session_date ile aynı kural (seans gününde
+      18:10'dan önce önceki seans; hafta sonu/tatilde son seans); kripto dünkü
+      UTC mumu. Gecikme = kapanıştan sonra beklenen güne kadar geçen seans
+      (kripto takvim günü); 3 ve üstünde "⚠️ N işlem günü eski" ve toplamın
+      altında uyarı satırı. Hafta sonu ve tatil bayat sayılmaz. Tatil listesi
+      holidays TR'nin kopyası (2026-2028); tests/test_worker_calendar.py
+      eşitliği ve 18:10'u kontrol eder. Ölçek: Portföyüm gerçek ölçektir
+      (price_history'nin en yeni mumu, maliyet gerçek işlemlerden); öneri
+      ölçeği yalnız sinyal rakamları içindir, burada uygulanmaz, çelişki yok.
+      Bulgular (düzeltilmedi): (1) bedelsiz/bölünmede transactions lot sayısı
+      güncellenmez, Portföyüm değeri o oranda düşük görünür; temettü nakdi de
+      kaydedilmez. Ayrı karar gerekir. (2) b dilimi notu: takip bloğundaki
+      "aldıysan gerçek maliyetle kâr/zarar" satırı gerçek ölçekte olmalı
+      (Portföyüm gibi), öneri ölçeğindeki gölge rakamlarıyla karıştırılmaz.
+      Rapor (21.12, düzeltme yok): 18.12 cuma TUPRS sinyalinin girişi kodda
+      21.12 pazartesi açılışıdır: signal_date = mum tarihi (18.12), giriş =
+      tarihi signal_date'ten büyük ilk mumun açılışı (measure.forward_candles,
+      tarih sırası; hafta sonu BIST mumu yok, 21.12 tatil değil). 21.12 mumu
+      18:30 taramasında yazılana kadar gölge waiting_entry kalır. Not: mumlar
+      seans gününe göre süzülmez; price_history'de hafta sonu satırı olsaydı
+      giriş o olurdu (Yahoo BIST'te üretmiyor).
 - [x] Kaçırdıklarım: "alsaydın +X TL (%Y)", stop olur muydu, toplam
       (giriş = sonraki mumun açılışı, stop low ile ve gap kuralıyla); komisyon
       dahil, süresi dolanlar "süresi doldu" etiketiyle (a2, fe74fca)
@@ -326,6 +352,9 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
   aynı parametre farklı tiplerde kullanılmaz, gerekirse açık cast.
 - Slot, planlanan andan hesaplanır, çalışmanın başladığı andan değil.
 - Testler gerçek saate ve canlı veriye bağlı olamaz; saat parametreyle verilir.
+- Worker seans takvimi (worker/src/calendar.ts) 2028 sonuna kadar tatil
+  içerir; 2029'dan önce TR_HOLIDAYS ve HOLIDAYS_COVER_UNTIL uzatılır
+  (tests/test_worker_calendar.py holidays kütüphanesiyle karşılaştırır).
 - Gölge, kaçırılan ve takip getirisinde giriş = sinyal mumundan sonraki
   mumun açılışı (BIST 18:10'da kapanır, sinyal 18:31'de gelir).
 - Yahoo BIST günlük mumu akşam anlık fiyattan oluşur, kesinleşmiş hali ertesi gün geç gelir.

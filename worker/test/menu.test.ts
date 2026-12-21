@@ -110,11 +110,11 @@ describe("menü metinleri", () => {
       marketValue: "3236.8",
       unrealizedPnl: "120",
       unrealizedPnlPct: "3.85",
-    }], null);
+    }], null, NOW);
     expect(text).toContain("AHGAZ");
     expect(text).toContain("70 lot");
     expect(text).toContain("Nakit girilmedi");
-    expect(portfolioText([], null)).toBe("Portföy boş.");
+    expect(portfolioText([], null, NOW)).toBe("Portföy boş.");
     const report = reportText({ total: 12, bought: 5, skipped: 4, expired: 2, pending: 1 });
     expect(report).toContain("Almadın: 4");
     expect(report).toContain("Süresi doldu: 2");

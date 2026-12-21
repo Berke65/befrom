@@ -299,6 +299,7 @@ SELECT
     quantity::text AS quantity,
     avg_cost::text AS avg_cost,
     last_close::text AS last_close,
+    last_close_date::text AS last_close_date,
     market_value::text AS market_value,
     unrealized_pnl::text AS unrealized_pnl,
     unrealized_pnl_pct::text AS unrealized_pnl_pct

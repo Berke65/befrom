@@ -163,7 +163,7 @@ async function sendPortfolio(chat: number, ctx: HandlerContext): Promise<void> {
   const markup = rows.length === 0 ? undefined : sellKeyboard(rows);
   await ctx.telegram("sendMessage", {
     chat_id: chat,
-    text: portfolioText(rows, cash),
+    text: portfolioText(rows, cash, ctx.now),
     reply_markup: markup,
   });
 }
@@ -569,6 +569,8 @@ function positionFrom(row: Record<string, unknown>): PositionRow {
     marketValue: textOrNull(row.market_value),
     unrealizedPnl: textOrNull(row.unrealized_pnl),
     unrealizedPnlPct: textOrNull(row.unrealized_pnl_pct),
+    lastClose: textOrNull(row.last_close),
+    lastCloseDate: textOrNull(row.last_close_date),
   };
 }
 

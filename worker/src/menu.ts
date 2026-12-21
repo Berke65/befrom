@@ -1,3 +1,4 @@
+import { closeLag, STALE_LAG, usesCalendarDays } from "./calendar";
 import { formatQuantity, lineTotal } from "./flow";
 
 export const MENU_KEYBOARD = {
@@ -28,6 +29,13 @@ export interface PositionRow {
   marketValue: string | null;
   unrealizedPnl: string | null;
   unrealizedPnlPct: string | null;
+  /**
+   * v_positions.last_close / last_close_date: price_history'deki en yeni mum,
+   * gerçek (güncel) ölçek. Maliyet gerçek işlemlerden gelir; öneri ölçeği
+   * yalnız sinyal rakamları içindir, burada uygulanmaz.
+   */
+  lastClose?: string | null;
+  lastCloseDate?: string | null;
 }
 
 /** Kaçırılan sinyal: tek ölçüm tanımıyla, Python'un yazdığı gölge alanları. */
@@ -137,12 +145,24 @@ export function shortDay(isoDate: string): string {
   return `${day}.${month}`;
 }
 
-export function portfolioText(rows: PositionRow[], cash: string | null): string {
+export const PORTFOLIO_PRICE_NOTE = "Fiyatlar günlük kapanış, anlık değil.";
+
+/** "18.12 kapanışı" ya da bayatsa "15.12 kapanışı ⚠️ 4 işlem günü eski". */
+export function closeDateText(assetType: string, closeDate: string, now: Date): string {
+  const base = `${shortDay(closeDate)} kapanışı`;
+  const lag = closeLag(assetType, closeDate, now);
+  if (lag < STALE_LAG) return base;
+  const unit = usesCalendarDays(assetType) ? "gün" : "işlem günü";
+  return `${base} ⚠️ ${lag} ${unit} eski`;
+}
+
+export function portfolioText(rows: PositionRow[], cash: string | null, now: Date): string {
   if (rows.length === 0 && cash === null) return "Portföy boş.";
   const lines = ["📊 Portföy"];
   let total = 0;
   let pnl = 0;
   let priced = false;
+  let stale = false;
   for (const row of rows) {
     lines.push("", displayName(row.symbol, row.assetType));
     lines.push(formatQuantity(row.assetType, row.symbol, row.quantity));
@@ -153,6 +173,11 @@ export function portfolioText(rows: PositionRow[], cash: string | null): string 
     priced = true;
     total += Number(row.marketValue);
     pnl += Number(row.unrealizedPnl);
+    if (row.lastClose && row.lastCloseDate) {
+      const when = closeDateText(row.assetType, row.lastCloseDate, now);
+      if (when.includes("⚠️")) stale = true;
+      lines.push(`Son kapanış ${formatMoney(row.lastClose)} (${when})`);
+    }
     const pct = row.unrealizedPnlPct === null ? "" : ` (${formatPct(row.unrealizedPnlPct)})`;
     lines.push(`Değer ${formatMoney(row.marketValue)} · ${formatSignedMoney(row.unrealizedPnl)}${pct}`);
   }
@@ -161,6 +186,8 @@ export function portfolioText(rows: PositionRow[], cash: string | null): string 
   if (priced || cash !== null) lines.push(`Toplam değer: ${formatMoney(String(total))}`);
   if (priced) lines.push(`Kâr/Zarar: ${formatSignedMoney(String(pnl))}`);
   lines.push(cash === null ? "Nakit girilmedi" : `Nakit: ${formatMoney(cash)}`);
+  if (priced) lines.push(PORTFOLIO_PRICE_NOTE);
+  if (stale) lines.push("⚠️ Eski fiyatlı pozisyon var; toplam o fiyatla hesaplandı.");
   return lines.join("\n");
 }
 
