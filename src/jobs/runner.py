@@ -45,6 +45,13 @@ from src.jobs.slots import is_final_attempt
 from src.logging_setup import setup_logging
 from src.notify.healthchecks import ping_mode
 from src.notify.report import build_weekly_report, week_window
+from src.notify.stop_alert import (
+    build_no_stop_message,
+    build_stop_message,
+    decide_alert,
+    stop_keyboard,
+    stop_note,
+)
 from src.notify.telegram import (
     OutcomeLine,
     Outgoing,
@@ -789,6 +796,83 @@ def attach_tracking(repo: Repository, stats: ScanStats, asset_types: list[str]) 
     return None
 
 
+STOP_LOOKBACK_DAYS = 20
+STOP_LABELS = {("stock", "commodity"): "Hisse/Gümüş", ("crypto",): "Kripto"}
+
+
+def attach_stop_alerts(
+    repo: Repository, stats: ScanStats, asset_types: list[str], today: date
+) -> tuple[str, dict | None]:
+    """Gerçek pozisyon stop uyarıları; attach_tracking'den sonra, tarama başına.
+
+    Her uyarı gönderimden önce stop_alerts'a yazılır (claim); gönderilemezse
+    runner satırı siler. Okuma hatası taramayı düşürmez: hata kaydı döner.
+    Not satırı 0 pozisyonda da yazılır (kod yolunun çalıştığının kanıtı).
+    """
+    label = STOP_LABELS.get(tuple(asset_types), "/".join(asset_types))
+    alerts: list[Outgoing] = []
+    linked = no_stop = snoozed = 0
+    try:
+        with repo.session.begin_nested():
+            candidates = repo.stop_candidates(asset_types, today - timedelta(days=STOP_LOOKBACK_DAYS))
+            for candidate in candidates:
+                if not candidate.stops:
+                    no_stop += 1
+                    if not candidate.no_stop_noticed:
+                        claimed = repo.claim_no_stop_notice(candidate, today)
+                        if claimed is not None:
+                            alerts.append(
+                                Outgoing(text=build_no_stop_message(candidate), stop_alert_ids=(claimed,))
+                            )
+                    continue
+                linked += 1
+                decision = decide_alert(candidate, today)
+                if decision.snoozed:
+                    snoozed += 1
+                if not decision.send:
+                    continue
+                claimed = repo.claim_stop_alert(candidate, decision, today)
+                if claimed is None:
+                    continue
+                alerts.append(
+                    Outgoing(
+                        text=build_stop_message(candidate, decision),
+                        markup=stop_keyboard(candidate.asset_id, claimed),
+                        stop_alert_ids=(claimed,),
+                    )
+                )
+    except Exception as exc:
+        logger.exception("Stop uyarıları okunamadı")
+        note = f"stop kontrolü ({label}): okunamadı"
+        return note, {"symbol": "-", "stage": "stop_uyari", "message": str(exc)[:500]}
+    stop_count = sum(1 for item in alerts if item.markup is not None)
+    stats.outgoing.extend(alerts)
+    return stop_note(label, len(candidates), linked, no_stop, stop_count, snoozed), None
+
+
+def unsent_stop_alerts(messages: list[Outgoing], sent: list[Outgoing]) -> list[int]:
+    delivered = {id(item) for item in sent}
+    return [
+        alert_id
+        for item in messages
+        if item.stop_alert_ids and id(item) not in delivered
+        for alert_id in item.stop_alert_ids
+    ]
+
+
+def _release_stop_alerts(alert_ids: list[int]) -> None:
+    session = get_session_factory()()
+    try:
+        released = Repository(session).release_stop_alerts(alert_ids)
+        session.commit()
+        logger.info("Gönderilemeyen stop uyarısı iddiası silindi: %s satır", released)
+    except Exception:
+        session.rollback()
+        logger.exception("Stop uyarısı iddiası silinemedi; bu uyarılar bugün gönderilmeyecek")
+    finally:
+        session.close()
+
+
 def unsent_claims(messages: list[Outgoing], sent: list[Outgoing]) -> list[tuple[datetime, list[int]]]:
     """Gönderilemeyen "takip bitti" mesajlarının iddiaları (damga, satır id'leri)."""
     delivered = {id(item) for item in sent}
@@ -976,6 +1060,12 @@ def run(mode: str, *, slot: str | None = None, manual: bool = False) -> str:
                         failure = attach_tracking(repo, scan_stats, scan_types)
                         if failure is not None:
                             errors.append(failure)
+                        stop_text, stop_failure = attach_stop_alerts(
+                            repo, scan_stats, scan_types, now.date()
+                        )
+                        notes.append(stop_text)
+                        if stop_failure is not None:
+                            errors.append(stop_failure)
                         messages.extend(scan_stats.outgoing)
                     messages.extend(evaluated_outgoing)
                     if notice and repo.mark_notice_once("evds", now.date().isoformat()):
@@ -1022,6 +1112,9 @@ def run(mode: str, *, slot: str | None = None, manual: bool = False) -> str:
                 claims = unsent_claims(messages, sent)
                 if claims:
                     _release_claims(claims)
+                stop_ids = unsent_stop_alerts(messages, sent)
+                if stop_ids:
+                    _release_stop_alerts(stop_ids)
                 errors.append({"symbol": "-", "stage": "telegram", "message": str(exc)[:500]})
                 status = "partial"
                 hc_event = "fail"

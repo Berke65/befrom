@@ -62,6 +62,10 @@ class MemoryRepository:
         # v_realized_pnl karşılığı: (satış sayısı, toplam K/Z).
         self.realized: tuple[int, Decimal | None] = (0, None)
         self.fail_tracking = False
+        # Stop uyarısı (d): taban adaylar (last_alert'siz) ve stop_alerts satırları.
+        self.stop_positions: list = []
+        self.stop_alerts: list[dict] = []
+        self.fail_stop = False
 
     def add_asset(
         self,
@@ -344,6 +348,72 @@ class MemoryRepository:
 
     def real_positions(self, asset_ids: list[int]) -> dict:
         return {asset_id: self.real[asset_id] for asset_id in asset_ids if asset_id in self.real}
+
+    def stop_candidates(self, asset_types: list[str], since: date) -> list:
+        from dataclasses import replace as dc_replace
+
+        from src.notify.stop_alert import LastAlert
+
+        if self.fail_stop:
+            raise RuntimeError("stop adayları okunamadı")
+        found = []
+        for base in self.stop_positions:
+            if base.asset_type not in asset_types:
+                continue
+            rows = [
+                row for row in self.stop_alerts
+                if row["asset_id"] == base.asset_id and row["episode_tx_id"] == base.episode_tx_id
+            ]
+            stops = [row for row in rows if row["kind"] == "stop"]
+            last = None
+            if stops:
+                row = max(stops, key=lambda item: item["id"])
+                last = LastAlert(
+                    alert_id=row["id"], alert_date=row["alert_date"], candle_date=row["candle_date"],
+                    low=row["low"], snoozed_on=row["snoozed_on"],
+                )
+            found.append(dc_replace(
+                base,
+                candles=tuple(item for item in base.candles if item.day >= since),
+                last_alert=last,
+                no_stop_noticed=any(row["kind"] == "no_stop" for row in rows),
+            ))
+        return found
+
+    def _insert_stop_row(self, row: dict) -> int | None:
+        for other in self.stop_alerts:
+            if other["asset_id"] != row["asset_id"] or other["kind"] != row["kind"]:
+                continue
+            if row["kind"] == "stop" and (
+                other["alert_date"] == row["alert_date"] or other["candle_date"] == row["candle_date"]
+            ):
+                return None
+            if row["kind"] == "no_stop" and other["episode_tx_id"] == row["episode_tx_id"]:
+                return None
+        row["id"] = max((item["id"] for item in self.stop_alerts), default=0) + 1
+        self.stop_alerts.append(row)
+        return row["id"]
+
+    def claim_stop_alert(self, candidate, decision, today: date) -> int | None:
+        return self._insert_stop_row({
+            "asset_id": candidate.asset_id, "episode_tx_id": candidate.episode_tx_id, "kind": "stop",
+            "alert_date": today, "candle_date": decision.candle.day, "low": decision.candle.low,
+            "stop_price": decision.stop.real_stop, "snoozed_on": None,
+        })
+
+    def claim_no_stop_notice(self, candidate, today: date) -> int | None:
+        return self._insert_stop_row({
+            "asset_id": candidate.asset_id, "episode_tx_id": candidate.episode_tx_id, "kind": "no_stop",
+            "alert_date": today, "candle_date": None, "low": None, "snoozed_on": None,
+        })
+
+    def release_stop_alerts(self, alert_ids: list[int]) -> int:
+        before = len(self.stop_alerts)
+        self.stop_alerts = [
+            row for row in self.stop_alerts
+            if not (row["id"] in alert_ids and row["snoozed_on"] is None)
+        ]
+        return before - len(self.stop_alerts)
 
     def finals_without_shadow(self) -> list[tuple[int, str, str]]:
         found = []

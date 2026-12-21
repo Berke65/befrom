@@ -14,7 +14,8 @@ export type ParsedCallback =
   | { kind: "sell"; assetId: number }
   | { kind: "detail"; signalId: number }
   | { kind: "manual"; code: "buy" | "sell" | "in" | "out" | "y" }
-  | { kind: "today" };
+  | { kind: "today" }
+  | { kind: "hold"; alertId: number };
 
 export function parseCallback(data: string): ParsedCallback | null {
   const sell = /^s:(\d+)$/.exec(data);
@@ -26,6 +27,8 @@ export function parseCallback(data: string): ParsedCallback | null {
     return { kind: "manual", code: manual[1] as "buy" | "sell" | "in" | "out" | "y" };
   }
   if (data === "t:today") return { kind: "today" };
+  const hold = /^h:(\d+)$/.exec(data);
+  if (hold) return { kind: "hold", alertId: Number(hold[1]) };
   const decision = /^d:(\d+):([bfsuyl])$/.exec(data);
   if (decision) {
     return {

@@ -755,6 +755,212 @@ class Repository:
         )
         return int(result.rowcount or 0)
 
+    def stop_candidates(self, asset_types: list[str], since: date) -> list:
+        """Stop uyarısı adayları: gerçek pozisyonlar (v_positions), gerçek ölçek.
+
+        Dönem = varlığın lotu en son sıfıra indikten sonraki işlemler. Bağlı
+        stoplar o dönemin signal_id'li alımlarından; ölçek sinyalin gölge
+        satırından. Mumlar dönem başı ve since'ten (geriye bakış) itibaren.
+        """
+        from src.notify.stop_alert import AlertCandle, LastAlert, LinkedStop, StopCandidate
+
+        positions = self.session.execute(
+            text(
+                """
+                WITH flat AS (
+                    SELECT asset_id, MAX(rn) AS rn
+                    FROM v_trade_ledger
+                    WHERE qty_after = 0
+                    GROUP BY asset_id
+                ),
+                episode AS (
+                    SELECT DISTINCT ON (l.asset_id)
+                        l.asset_id, l.id AS episode_tx_id, l.tx_date AS episode_start
+                    FROM v_trade_ledger l
+                    LEFT JOIN flat f ON f.asset_id = l.asset_id
+                    WHERE l.rn > COALESCE(f.rn, 0)
+                    ORDER BY l.asset_id, l.rn
+                )
+                SELECT p.asset_id, p.symbol, p.asset_type, p.quantity, p.avg_cost,
+                       p.last_close, p.last_close_date, p.unrealized_pnl, p.unrealized_pnl_pct,
+                       e.episode_tx_id, e.episode_start
+                FROM v_positions p
+                JOIN episode e ON e.asset_id = p.asset_id
+                WHERE p.asset_type = ANY(CAST(:types AS text[]))
+                ORDER BY p.asset_id
+                """
+            ),
+            {"types": list(asset_types)},
+        ).all()
+        if not positions:
+            return []
+        ids = [int(row.asset_id) for row in positions]
+        stops = self.session.execute(
+            text(
+                """
+                WITH flat AS (
+                    SELECT asset_id, MAX(rn) AS rn
+                    FROM v_trade_ledger
+                    WHERE qty_after = 0
+                    GROUP BY asset_id
+                )
+                SELECT DISTINCT l.asset_id, s.id AS signal_id, s.suggested_stop_price,
+                       pp.scale_factor
+                FROM v_trade_ledger l
+                LEFT JOIN flat f ON f.asset_id = l.asset_id
+                JOIN transactions t ON t.id = l.id
+                JOIN signals s ON s.id = t.signal_id
+                LEFT JOIN paper_positions pp ON pp.signal_id = s.id AND pp.book = 'shadow'
+                WHERE l.asset_id = ANY(CAST(:ids AS bigint[]))
+                  AND l.rn > COALESCE(f.rn, 0)
+                  AND l.tx_type = 'buy'
+                """
+            ),
+            {"ids": ids},
+        ).all()
+        candles = self.session.execute(
+            text(
+                """
+                SELECT asset_id, date, open, low
+                FROM price_history
+                WHERE asset_id = ANY(CAST(:ids AS bigint[])) AND date >= :since
+                ORDER BY asset_id, date
+                """
+            ),
+            {"ids": ids, "since": since},
+        ).all()
+        alerts = self.session.execute(
+            text(
+                """
+                SELECT DISTINCT ON (asset_id, episode_tx_id, kind)
+                    id, asset_id, episode_tx_id, kind, alert_date, candle_date, low, snoozed_on
+                FROM stop_alerts
+                WHERE asset_id = ANY(CAST(:ids AS bigint[]))
+                ORDER BY asset_id, episode_tx_id, kind, id DESC
+                """
+            ),
+            {"ids": ids},
+        ).all()
+        found = []
+        for row in positions:
+            asset_id = int(row.asset_id)
+            episode = int(row.episode_tx_id)
+            last = None
+            noticed = False
+            for alert in alerts:
+                if int(alert.asset_id) != asset_id or int(alert.episode_tx_id) != episode:
+                    continue
+                if alert.kind == "no_stop":
+                    noticed = True
+                else:
+                    last = LastAlert(
+                        alert_id=int(alert.id),
+                        alert_date=alert.alert_date,
+                        candle_date=alert.candle_date,
+                        low=Decimal(alert.low),
+                        snoozed_on=alert.snoozed_on,
+                    )
+            found.append(
+                StopCandidate(
+                    asset_id=asset_id,
+                    symbol=row.symbol,
+                    asset_type=row.asset_type,
+                    quantity=Decimal(row.quantity),
+                    avg_cost=Decimal(row.avg_cost),
+                    last_close=_dec(row.last_close),
+                    last_close_date=row.last_close_date,
+                    unrealized_pnl=_dec(row.unrealized_pnl),
+                    unrealized_pnl_pct=_dec(row.unrealized_pnl_pct),
+                    episode_tx_id=episode,
+                    episode_start=row.episode_start,
+                    stops=tuple(
+                        LinkedStop(
+                            signal_id=int(item.signal_id),
+                            suggested_stop=Decimal(item.suggested_stop_price),
+                            scale_factor=_dec(item.scale_factor),
+                        )
+                        for item in stops
+                        if int(item.asset_id) == asset_id
+                    ),
+                    candles=tuple(
+                        AlertCandle(day=item.date, open=Decimal(item.open), low=Decimal(item.low))
+                        for item in candles
+                        if int(item.asset_id) == asset_id
+                    ),
+                    last_alert=last,
+                    no_stop_noticed=noticed,
+                )
+            )
+        return found
+
+    def claim_stop_alert(self, candidate, decision, today: date) -> int | None:
+        """Uyarıyı gönderimden önce yazar (claim). Aynı gün/mum varsa None: gönderme."""
+        stop = decision.stop
+        row = self.session.execute(
+            text(
+                """
+                INSERT INTO stop_alerts (
+                    asset_id, episode_tx_id, kind, signal_id, alert_date, candle_date,
+                    stop_price, suggested_stop, scale_factor, low, open, quantity
+                )
+                VALUES (
+                    :asset_id, :episode, 'stop', :signal_id, :today, :candle_date,
+                    :stop_price, :suggested_stop, :scale_factor, :low, :open, :quantity
+                )
+                ON CONFLICT DO NOTHING
+                RETURNING id
+                """
+            ),
+            {
+                "asset_id": candidate.asset_id,
+                "episode": candidate.episode_tx_id,
+                "signal_id": stop.signal_id,
+                "today": today,
+                "candle_date": decision.candle.day,
+                "stop_price": stop.real_stop,
+                "suggested_stop": stop.suggested_stop,
+                "scale_factor": stop.scale_factor,
+                "low": decision.candle.low,
+                "open": decision.candle.open,
+                "quantity": candidate.quantity,
+            },
+        ).first()
+        return None if row is None else int(row.id)
+
+    def claim_no_stop_notice(self, candidate, today: date) -> int | None:
+        row = self.session.execute(
+            text(
+                """
+                INSERT INTO stop_alerts (asset_id, episode_tx_id, kind, alert_date, quantity)
+                VALUES (:asset_id, :episode, 'no_stop', :today, :quantity)
+                ON CONFLICT DO NOTHING
+                RETURNING id
+                """
+            ),
+            {
+                "asset_id": candidate.asset_id,
+                "episode": candidate.episode_tx_id,
+                "today": today,
+                "quantity": candidate.quantity,
+            },
+        ).first()
+        return None if row is None else int(row.id)
+
+    def release_stop_alerts(self, alert_ids: list[int]) -> int:
+        """Gönderilemeyen uyarıların iddiasını siler (susturulmuş olanlara dokunmaz)."""
+        if not alert_ids:
+            return 0
+        result = self.session.execute(
+            text(
+                """
+                DELETE FROM stop_alerts
+                WHERE id = ANY(CAST(:ids AS bigint[])) AND snoozed_on IS NULL
+                """
+            ),
+            {"ids": [int(item) for item in alert_ids]},
+        )
+        return int(result.rowcount or 0)
+
     def weekly_report_data(self, week_start: date, week_end: date):
         """Haftalık karne verisi. Yalnız okur; hesap saklı alanlardadır."""
         from src.notify.report import FinalRow, RandomRow, WeeklyData
