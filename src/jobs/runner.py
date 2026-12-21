@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -59,6 +59,7 @@ from src.notify.telegram import (
     send_messages,
     send_outgoing,
 )
+from src.notify.tracking import build_closed_message, build_tracking_block
 from src.portfolio.budget import (
     Allocation,
     BudgetCandidate,
@@ -86,6 +87,7 @@ class ScanStats:
     message: str = ""
     outgoing: list[Outgoing] = field(default_factory=list)
     deferred: bool = False
+    created_signal_ids: list[int] = field(default_factory=list)
 
 
 @dataclass
@@ -374,6 +376,7 @@ def _scan(
             continue
         created.append((item.asset_type, scored[item.symbol][2]))
         stats.created += 1
+        stats.created_signal_ids.append(saved.signal_id)
         lines.append(saved)
 
     place_random(repo, settings.budget_try, created, eligible, holdings)
@@ -533,6 +536,13 @@ def _evaluate(
     else:
         moment = moment.astimezone(TIMEZONE)
     today = moment.date()
+    if repo.mark_notice_once(CLOSED_BACKFILL_KEY, "1"):
+        silent = repo.claim_closed_notices(utcnow())
+        if silent:
+            stats.notes.append(
+                f"takip bitti geriye doldurma: {len(silent)} resmi sonuç sessizce işaretlendi "
+                f"{[row.signal_id for row in silent]}"
+            )
     stored = repo.list_results()
     fees = {asset_type: fee_rate_for(repo, asset_type) for asset_type in ASSET_TYPES}
     signals = repo.list_signals()
@@ -678,6 +688,25 @@ def _evaluate(
         )
     if changed_intermediate:
         stats.notes.append(f"{changed_intermediate} ara sonuç veri düzeltmesiyle değişti")
+    orphans = repo.finals_without_shadow()
+    if orphans:
+        for signal_id, symbol, _asset_type in orphans:
+            stats.errors.append(
+                {
+                    "symbol": symbol,
+                    "stage": "takip_bitti",
+                    "message": f"#{signal_id} resmi sonuç var, gölge satırı yok; takip bitti gönderilemiyor",
+                }
+            )
+        stats.notes.append(
+            f"{len(orphans)} resmi sonucun gölge satırı yok, takip bitti gönderilemedi: "
+            f"{[item[0] for item in orphans]}"
+        )
+    stamp = utcnow()
+    closed = [
+        replace(row, held=_held_candles(prices, repo, row, today))
+        for row in repo.claim_closed_notices(stamp)
+    ]
     for note in stats.notes:
         logger.info(note)
     if lines or stats.errors:
@@ -692,6 +721,14 @@ def _evaluate(
         stats.outgoing.append(Outgoing(text=build_restatement_message(restated)))
     if corrected:
         stats.outgoing.append(Outgoing(text=build_correction_message(corrected)))
+    if closed:
+        stats.outgoing.append(
+            Outgoing(
+                text=build_closed_message(closed),
+                closed_position_ids=tuple(row.position_id for row in closed),
+                closed_stamp=stamp,
+            )
+        )
     opened = repo.ensure_decisions()
     if opened:
         stats.notes.append(f"{len(opened)} sinyale eksik karar satırı açıldı: {opened}")
@@ -699,6 +736,66 @@ def _evaluate(
     stats.outgoing.extend(follow_pending_decisions(repo, today))
     logger.info("Ölçüm bitti: incelenen %s, yeni kayıt %s", stats.reviewed, stats.created)
     return stats
+
+
+def _held_candles(prices: dict[int, list], repo: Repository, row, today: date) -> int | None:
+    """Giriş ve çıkış dahil saklı mum sayısı; ölçüm de bu mumlarla yürür."""
+    bars = prices.setdefault(row.asset_id, repo.get_prices(row.asset_id))
+    count = sum(1 for candle in bars if row.entry_date <= candle.date <= min(row.exit_date, today))
+    return count or None
+
+
+CLOSED_BACKFILL_KEY = "tracking_closed_backfill"
+TRACKING_FAILED_TEXT = "⚠️ Takip bloğu okunamadı (ayrıntı run_logs'ta)."
+
+
+def attach_tracking(repo: Repository, stats: ScanStats, asset_types: list[str]) -> dict | None:
+    """Gölge senkronundan SONRA çağrılır: blok o koşunun mark'larını gösterir.
+
+    Blok tarama özetinin (stats.outgoing[0]) altına eklenir. Okuma bir
+    savepoint içinde; hata taramayı düşürmez, hata kaydı döner.
+    """
+    if not stats.outgoing:
+        return None
+    try:
+        with repo.session.begin_nested():
+            rows = repo.list_tracking(asset_types, stats.created_signal_ids)
+            bought = sorted({row.asset_id for row in rows if row.decision_status in {"bought", "bought_different"}})
+            positions = repo.real_positions(bought)
+    except Exception as exc:
+        logger.exception("Takip bloğu okunamadı")
+        summary = stats.outgoing[0]
+        stats.outgoing[0] = replace(summary, text=f"{summary.text}\n{TRACKING_FAILED_TEXT}")
+        return {"symbol": "-", "stage": "takip", "message": str(exc)[:500]}
+    block = build_tracking_block(rows, positions)
+    if block:
+        summary = stats.outgoing[0]
+        stats.outgoing[0] = replace(summary, text=f"{summary.text}\n\n{block}")
+    return None
+
+
+def unsent_claims(messages: list[Outgoing], sent: list[Outgoing]) -> list[tuple[datetime, list[int]]]:
+    """Gönderilemeyen "takip bitti" mesajlarının iddiaları (damga, satır id'leri)."""
+    delivered = {id(item) for item in sent}
+    return [
+        (item.closed_stamp, list(item.closed_position_ids))
+        for item in messages
+        if item.closed_position_ids and item.closed_stamp is not None and id(item) not in delivered
+    ]
+
+
+def _release_claims(claims: list[tuple[datetime, list[int]]]) -> None:
+    session = get_session_factory()()
+    try:
+        repo = Repository(session)
+        released = sum(repo.release_closed_notices(ids, stamp) for stamp, ids in claims)
+        session.commit()
+        logger.info("Gönderilemeyen takip bitti iddiası geri alındı: %s satır", released)
+    except Exception:
+        session.rollback()
+        logger.exception("Takip bitti iddiası geri alınamadı; bu satırlar gönderilmeyecek")
+    finally:
+        session.close()
 
 
 def _benchmark_symbol(asset_type: str) -> str:
@@ -805,6 +902,8 @@ def run(mode: str, *, slot: str | None = None, manual: bool = False) -> str:
             seed_rule_weights(repo)
             seed_settings(repo)
             now = datetime.now(TIMEZONE)
+            scans: list[tuple[ScanStats, list[str]]] = []
+            evaluated_outgoing: list[Outgoing] = []
             defer_bist = bool(slot) and not manual and mode == "bist" and not is_final_attempt(slot, now)
             deferred = False
             if mode in {"bist", "all"}:
@@ -829,25 +928,32 @@ def run(mode: str, *, slot: str | None = None, manual: bool = False) -> str:
                     scanned += stats.scanned
                     created += stats.created
                     errors.extend(stats.errors)
-                    messages.extend(stats.outgoing)
+                    scans.append((stats, ["stock", "commodity"]))
             if not deferred and mode in {"crypto", "all"}:
                 stats = _scan(repo, settings, "Kripto", ["crypto"], manual=manual)
                 scanned += stats.scanned
                 created += stats.created
                 errors.extend(stats.errors)
-                messages.extend(stats.outgoing)
+                scans.append((stats, ["crypto"]))
             if not deferred and mode in {"evaluate", "all"}:
                 evaluated = _evaluate(repo, manual=manual)
                 errors.extend(evaluated.errors)
                 notes.extend(evaluated.notes)
-                messages.extend(evaluated.outgoing)
+                evaluated_outgoing = evaluated.outgoing
                 logger.info("Tamamlanan ölçüm sayısı: %s", evaluated.created)
             if not deferred:
                 notice = refresh_deposit(repo, now.date())
-                if notice and repo.mark_notice_once("evds", now.date().isoformat()):
-                    messages.append(Outgoing(text=notice))
                 sync_shadow(repo, now.date(), notes)
                 sync_random(repo, now.date(), notes)
+                # Takip bloğu gölge senkronundan sonra kurulur (güncel mark'lar).
+                for scan_stats, scan_types in scans:
+                    failure = attach_tracking(repo, scan_stats, scan_types)
+                    if failure is not None:
+                        errors.append(failure)
+                    messages.extend(scan_stats.outgoing)
+                messages.extend(evaluated_outgoing)
+                if notice and repo.mark_notice_once("evds", now.date().isoformat()):
+                    messages.append(Outgoing(text=notice))
                 status = "partial" if errors else "success"
                 if claimed and slot:
                     repo.set_slot_status(slot, "done")
@@ -871,11 +977,13 @@ def run(mode: str, *, slot: str | None = None, manual: bool = False) -> str:
         _write_failed_run(mode, errors, scanned, created)
     else:
         if messages and run_log is not None and hc_event is not None:
+            sent: list[Outgoing] = []
             try:
                 delivered, cleared = send_outgoing(
                     settings.telegram_token,
                     settings.telegram_chat_id,
                     messages,
+                    sent=sent,
                 )
                 for signal_id, message_id in delivered:
                     repo.set_decision_message(signal_id, message_id)
@@ -885,6 +993,9 @@ def run(mode: str, *, slot: str | None = None, manual: bool = False) -> str:
                     session.commit()
             except Exception as exc:
                 logger.exception("Telegram gönderilemedi")
+                claims = unsent_claims(messages, sent)
+                if claims:
+                    _release_claims(claims)
                 errors.append({"symbol": "-", "stage": "telegram", "message": str(exc)[:500]})
                 status = "partial"
                 hc_event = "fail"

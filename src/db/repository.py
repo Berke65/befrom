@@ -34,6 +34,10 @@ def utcnow() -> datetime:
     return datetime.now(UTC)
 
 
+def _dec(value: object) -> Decimal | None:
+    return None if value is None else Decimal(value)
+
+
 def asset_type_value(asset_type: AssetType | str) -> str:
     if isinstance(asset_type, AssetType):
         return asset_type.value
@@ -576,6 +580,180 @@ class Repository:
             .order_by(BenchmarkRate.observed_on)
         )
         return [(day, Decimal(rate)) for day, rate in self.session.execute(stmt).all()]
+
+    def list_tracking(self, asset_types: list[str], exclude_ids: list[int]) -> list:
+        """Takip bloğu: kapanmamış gölge (ya da henüz gölgesi yok), en yeni önce.
+
+        Yalnız v_signal_tracking okunur; rakamlar öneri ölçeğindedir.
+        """
+        from src.notify.tracking import TrackingRow
+
+        rows = self.session.execute(
+            text(
+                """
+                SELECT
+                    t.signal_id, a.id AS asset_id, t.symbol, t.asset_type,
+                    t.signal_date, t.signal_price, t.suggested_quantity,
+                    t.suggested_stop_price, t.decision_status, t.shadow_status,
+                    t.entry_date, t.entry_price, t.mark_date, t.mark_price,
+                    t.net_return_pct, t.net_pnl_try, t.stop_distance_pct,
+                    t.scale_factor, t.last_raw_close, t.last_raw_close_date
+                FROM v_signal_tracking t
+                JOIN assets a ON a.symbol = t.symbol
+                WHERE t.asset_type = ANY(CAST(:types AS text[]))
+                  AND (t.shadow_status IS NULL OR t.shadow_status IN ('waiting_entry', 'open'))
+                  AND NOT (t.signal_id = ANY(CAST(:exclude AS bigint[])))
+                ORDER BY t.signal_date DESC, t.signal_id DESC
+                """
+            ),
+            {"types": list(asset_types), "exclude": [int(item) for item in exclude_ids]},
+        ).all()
+        return [
+            TrackingRow(
+                signal_id=int(row.signal_id),
+                asset_id=int(row.asset_id),
+                symbol=row.symbol,
+                asset_type=row.asset_type,
+                signal_date=row.signal_date,
+                signal_price=Decimal(row.signal_price),
+                suggested_quantity=Decimal(row.suggested_quantity),
+                stop_price=Decimal(row.suggested_stop_price),
+                decision_status=row.decision_status,
+                shadow_status=row.shadow_status,
+                entry_date=row.entry_date,
+                entry_price=_dec(row.entry_price),
+                mark_date=row.mark_date,
+                mark_price=_dec(row.mark_price),
+                net_return_pct=_dec(row.net_return_pct),
+                net_pnl_try=_dec(row.net_pnl_try),
+                stop_distance_pct=_dec(row.stop_distance_pct),
+                scale_factor=_dec(row.scale_factor),
+                last_raw_close=_dec(row.last_raw_close),
+                last_raw_close_date=row.last_raw_close_date,
+            )
+            for row in rows
+        ]
+
+    def real_positions(self, asset_ids: list[int]) -> dict:
+        """Gerçek portföy (v_positions, gerçek ölçek). Gölge rakamlarına karışmaz."""
+        from src.notify.tracking import RealPosition
+
+        if not asset_ids:
+            return {}
+        rows = self.session.execute(
+            text(
+                """
+                SELECT asset_id, quantity, avg_cost, last_close, last_close_date,
+                       unrealized_pnl, unrealized_pnl_pct
+                FROM v_positions
+                WHERE asset_id = ANY(CAST(:ids AS bigint[]))
+                """
+            ),
+            {"ids": [int(item) for item in asset_ids]},
+        ).all()
+        return {
+            int(row.asset_id): RealPosition(
+                asset_id=int(row.asset_id),
+                quantity=Decimal(row.quantity),
+                avg_cost=Decimal(row.avg_cost),
+                last_close=_dec(row.last_close),
+                last_close_date=row.last_close_date,
+                unrealized_pnl=_dec(row.unrealized_pnl),
+                unrealized_pnl_pct=_dec(row.unrealized_pnl_pct),
+            )
+            for row in rows
+        }
+
+    def finals_without_shadow(self) -> list[tuple[int, str, str]]:
+        """Resmi sonucu olup shadow paper_positions satırı olmayan sinyaller.
+
+        Bunlara "takip bitti" iddia edilemez; runner yalnız görünür kılar.
+        """
+        rows = self.session.execute(
+            text(
+                """
+                SELECT r.signal_id, a.symbol, a.asset_type::text AS asset_type
+                FROM signal_results r
+                JOIN signals s ON s.id = r.signal_id
+                JOIN assets a ON a.id = s.asset_id
+                WHERE r.is_final
+                  AND NOT EXISTS (
+                      SELECT 1 FROM paper_positions p
+                      WHERE p.book = 'shadow' AND p.signal_id = r.signal_id
+                  )
+                ORDER BY r.signal_id
+                """
+            )
+        ).all()
+        return [(int(row.signal_id), row.symbol, row.asset_type) for row in rows]
+
+    def claim_closed_notices(self, stamp: datetime) -> list:
+        """Resmi sonucu olan ve henüz bildirilmemiş gölge satırlarını iddia eder.
+
+        closed_notified_at IS NULL koşulu tek UPDATE içinde: aynı satır ikinci
+        kez dönmez. Mesaj yalnız dönen satırlardan kurulur.
+        """
+        from src.notify.tracking import ClosedRow
+
+        rows = self.session.execute(
+            text(
+                """
+                UPDATE paper_positions AS p
+                SET closed_notified_at = :stamp
+                FROM signal_results r, signals s, assets a
+                WHERE r.signal_id = p.signal_id
+                  AND r.is_final
+                  AND p.book = 'shadow'
+                  AND p.closed_notified_at IS NULL
+                  AND s.id = p.signal_id
+                  AND a.id = s.asset_id
+                RETURNING
+                    p.id AS position_id, p.signal_id, s.asset_id, a.symbol,
+                    a.asset_type::text AS asset_type,
+                    (SELECT d.status FROM signal_decisions d WHERE d.signal_id = p.signal_id)
+                        AS decision_status,
+                    r.entry_date, r.exit_date, r.exit_reason,
+                    r.net_return_pct, r.net_pnl_try
+                """
+            ),
+            {"stamp": stamp},
+        ).all()
+        return sorted(
+            (
+                ClosedRow(
+                    position_id=int(row.position_id),
+                    signal_id=int(row.signal_id),
+                    symbol=row.symbol,
+                    asset_type=row.asset_type,
+                    decision_status=row.decision_status,
+                    entry_date=row.entry_date,
+                    exit_date=row.exit_date,
+                    exit_reason=row.exit_reason,
+                    net_return_pct=Decimal(row.net_return_pct),
+                    net_pnl_try=Decimal(row.net_pnl_try),
+                    asset_id=int(row.asset_id),
+                )
+                for row in rows
+            ),
+            key=lambda item: item.signal_id,
+        )
+
+    def release_closed_notices(self, position_ids: list[int], stamp: datetime) -> int:
+        """Gönderilemeyen "takip bitti" iddiasını geri alır; yalnız aynı damgayı."""
+        if not position_ids:
+            return 0
+        result = self.session.execute(
+            text(
+                """
+                UPDATE paper_positions
+                SET closed_notified_at = NULL
+                WHERE id = ANY(CAST(:ids AS bigint[]))
+                  AND closed_notified_at = :stamp
+                """
+            ),
+            {"ids": [int(item) for item in position_ids], "stamp": stamp},
+        )
+        return int(result.rowcount or 0)
 
     def list_results(self) -> dict:
         """(signal_id, ufuk) -> StoredResult."""

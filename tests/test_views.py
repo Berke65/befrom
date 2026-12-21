@@ -761,3 +761,106 @@ def test_signal_anchor_roundtrips_and_is_written_once(db) -> None:
     session.expire_all()
     assert session.get(Signal, signal_id).scale_anchor == first
     session.close()
+
+
+# --- b dilimi: takip bloğu ve "takip bitti" iddiası ---------------------------------
+
+
+def test_tracking_rows_real_positions_and_closed_claims_on_postgres(db) -> None:
+    from src.portfolio.shadow import sync_shadow
+
+    with db.begin() as conn:
+        stopped_id = _asset(conn, "ALARK.IS")
+        open_id = _asset(conn, "TUPRS.IS")
+        orphan_id = _asset(conn, "ORPHN.IS")
+    day = date(2026, 12, 3)
+    session = Session(db)
+    repo = Repository(session)
+    repo.upsert_prices(
+        stopped_id,
+        _bars(day, [("103", "104", "102.5", "103.8"), ("103.4", "104", "103", "103.5"),
+                    ("96", "96", "94", "94.5")]),
+    )
+    repo.upsert_prices(
+        open_id,
+        _bars(day, [("200", "201", "199", "200"), ("201.5", "203", "201", "202"),
+                    ("202", "206", "201", "205")]),
+    )
+
+    def signal(asset_id: int, price: str, stop: str, signal_day: date = day) -> int:
+        return repo.create_signal(
+            asset_id=asset_id, signal_date=signal_day, price=Decimal(price),
+            total_score=Decimal("6"), triggered_rules=[], indicators_snapshot={},
+            suggested_amount_try=Decimal("1000"), suggested_quantity=Decimal("10"),
+            suggested_stop_price=Decimal(stop),
+        )
+
+    stopped = signal(stopped_id, "103.8", "95")
+    opened = signal(open_id, "200", "188")
+    repo.open_pending_decision(stopped)
+    repo.open_pending_decision(opened)
+    session.execute(text("UPDATE signal_decisions SET status = 'bought' WHERE signal_id = :id"), {"id": opened})
+    sync_shadow(repo, date(2026, 12, 5))
+    orphan = signal(orphan_id, "10", "9")  # gölgesi yok
+    final = text(
+        """
+        INSERT INTO signal_results (
+            signal_id, horizon_days, is_final, entry_date, entry_price, exit_date,
+            exit_price, exit_reason, gross_return_pct, net_return_pct, net_pnl_try,
+            max_gain_pct, max_drawdown_pct, is_success, fee_rate, calc_version, computed_at
+        )
+        VALUES (
+            :id, 20, true, DATE '2026-12-04', 103.4, DATE '2026-12-05', 95, 'stop',
+            -8.1, -8.5, -88, 0.6, -8.1, false, 0.002, 3, now()
+        )
+        """
+    )
+    session.execute(final, {"id": stopped})
+    session.execute(final, {"id": orphan})
+    session.commit()
+    with db.begin() as conn:
+        _tx(conn, open_id, "buy", "5", "199", "2026-12-04T10:00:00")
+
+    rows = repo.list_tracking(["stock", "commodity"], [])
+    assert [row.signal_id for row in rows] == [orphan, opened]  # kapanmış ALARK yok, en yeni önce
+    tuprs = next(row for row in rows if row.signal_id == opened)
+    assert tuprs.asset_id == open_id
+    assert tuprs.shadow_status == "open"
+    assert tuprs.decision_status == "bought"
+    assert tuprs.entry_price == Decimal("201.5")
+    assert tuprs.mark_price == Decimal("205")
+    assert tuprs.mark_date == date(2026, 12, 5)
+    assert tuprs.net_pnl_try is not None and tuprs.stop_distance_pct is not None
+    assert tuprs.scale_factor == Decimal("1")
+    assert next(row for row in rows if row.signal_id == orphan).shadow_status is None
+    assert [row.signal_id for row in repo.list_tracking(["stock"], [orphan])] == [opened]
+    assert repo.list_tracking(["crypto"], []) == []
+
+    real = repo.real_positions([open_id, stopped_id])
+    assert set(real) == {open_id}
+    assert real[open_id].quantity == Decimal("5")
+    assert real[open_id].avg_cost == Decimal("199")
+    assert real[open_id].last_close == Decimal("205")
+    assert real[open_id].last_close_date == date(2026, 12, 5)
+    assert repo.real_positions([]) == {}
+
+    assert repo.finals_without_shadow() == [(orphan, "ORPHN.IS", "stock")]
+
+    stamp = datetime(2026, 12, 5, 16, 0, 0, 123456, tzinfo=UTC)
+    claimed = repo.claim_closed_notices(stamp)
+    session.commit()
+    assert [(row.signal_id, row.asset_id, row.exit_reason, row.decision_status) for row in claimed] == [
+        (stopped, stopped_id, "stop", "pending")
+    ]
+    assert claimed[0].net_pnl_try == Decimal("-88")
+    assert repo.claim_closed_notices(datetime(2026, 12, 6, tzinfo=UTC)) == []
+    assert repo.release_closed_notices([claimed[0].position_id], datetime(2026, 12, 6, tzinfo=UTC)) == 0
+    assert repo.release_closed_notices([claimed[0].position_id], stamp) == 1
+    session.commit()
+    assert [row.signal_id for row in repo.claim_closed_notices(stamp)] == [stopped]
+    session.commit()
+    notified = session.execute(
+        text("SELECT closed_notified_at FROM v_signal_tracking WHERE signal_id = :id"), {"id": stopped}
+    ).scalar_one()
+    session.close()
+    assert notified == stamp

@@ -42,6 +42,10 @@ class Outgoing:
     edit_message_id: int | None = None
     clear_message_for: int | None = None
     silent: bool = False
+    # "Takip bitti": bu mesajla iddia edilen gölge satırları (closed_notified_at
+    # = closed_stamp). Gönderilemezse runner iddiayı geri alır.
+    closed_position_ids: tuple[int, ...] = ()
+    closed_stamp: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -463,9 +467,17 @@ def send_messages(token: str, chat_id: str, texts: list[str], *, silent: bool = 
 
 
 def send_outgoing(
-    token: str, chat_id: str, items: list[Outgoing]
+    token: str,
+    chat_id: str,
+    items: list[Outgoing],
+    *,
+    sent: list[Outgoing] | None = None,
 ) -> tuple[list[tuple[int, int]], list[int]]:
-    """Butonlu sinyalin message_id değeri ve butonu kalkan kararlar."""
+    """Butonlu sinyalin message_id değeri ve butonu kalkan kararlar.
+
+    sent verilirse tamamı gönderilen her öğe sırayla eklenir; hata çıkarsa
+    çağıran hangi öğelerin gitmediğini buradan bilir.
+    """
     url = f"https://api.telegram.org/bot{token}/sendMessage"
     edit_url = f"https://api.telegram.org/bot{token}/editMessageText"
     linked: list[tuple[int, int]] = []
@@ -477,6 +489,8 @@ def send_outgoing(
             _edit(edit_url, chat_id, item.edit_message_id, item.text, item.markup)
             if item.clear_message_for is not None:
                 cleared.append(item.clear_message_for)
+            if sent is not None:
+                sent.append(item)
             continue
         chunks = split_message(item.text)
         for index, chunk in enumerate(chunks):
@@ -484,6 +498,8 @@ def send_outgoing(
             message_id = _post(url, chat_id, chunk, markup, silent=item.silent)
             if item.signal_id is not None and index == len(chunks) - 1:
                 linked.append((item.signal_id, message_id))
+        if sent is not None:
+            sent.append(item)
     return linked, cleared
 
 

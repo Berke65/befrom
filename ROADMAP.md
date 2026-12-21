@@ -18,6 +18,12 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
   o çıkış. Sinyal başına bir tane. "50-100 sonuç" kuralı, karne ve Faz 3
   sayımları YALNIZ is_final=true satırları sayar; 5/10 (kripto 7/14) satırları
   ara bilgidir.
+- **Gerçek para öncesi zorunlu (açık, karar bekliyor):** bedelsiz sermaye
+  artırımı/bölünmede transactions'taki lot sayısı güncellenmez, Portföyüm ve
+  "Senin" satırı değeri o oranda düşük görünür; temettü nakdi de
+  kaydedilmez. Gerçek parayla başlamadan önce kurumsal işlem kaydı (lot
+  düzeltmesi + temettü nakit girişi) çözülmüş olmalı. (c diliminde bulundu,
+  21.12.)
 
 ## Sıradaki adımlar (21.12.2026 itibarıyla)
 1. Faz 2A düzeltmesi (3 dilim) ve uçtan uca Telegram testi: tamamlandı (15.12)
@@ -26,7 +32,7 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
    (bkz. 1. tur düzeltmeleri, EVDS)
 3. Faz 2C yedekleme: tamamlandı (15.12)
 4. Faz 2B 2. tur, dilim sırası: a1 ✅ → a2 ✅ → fiyat ölçeği ✅ → c (Portföyüm
-   fiyat tarihi) ✅ → b (takip bloğu) → f (USD/TRY çapraz kontrol) → e (haftalık
+   fiyat tarihi) ✅ → b (takip bloğu) ✅ → f (USD/TRY çapraz kontrol) → e (haftalık
    karne) → d (stop uyarıları) → g (eski view temizliği) → fikir: Telegram
    "Şimdi yeniden çalıştır" butonu; ~21.12 mum karşılaştırması
 5. Faz 3 geriye dönük test (öne alındı, 2B 2. turdan hemen sonra)
@@ -203,7 +209,7 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       girmez; signal_outcomes arşivde kalır, silinmez; eski rakamların yeni
       karşılığı bir kez "Ölçüm tanımı güncellendi" mesajıyla gider; oran
       değişince yeniden hesap run_logs.notes'a yazılır.
-- [ ] Takip bloğu: her tarama mesajının altında (BIST taramasında hisse ve
+- [x] Takip bloğu: her tarama mesajının altında (BIST taramasında hisse ve
       gümüş, kripto taramasında kripto) gölgede açık olan her sinyal için:
       sembol, öneri tarihi, önerilen fiyat, giriş (ertesi mum açılışı), son
       kapanış ve tarihi, değişim %, önerilen lotla "alsaydın ±X TL", kararın
@@ -211,12 +217,44 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       portföydeki adet ve maliyetinle kâr/zararı da gösterir. En fazla 10
       satır (en yeni önce), fazlası "ve N sinyal daha"; Telegram 4096
       karakter sınırında bölünür. Hesap gölgeyle aynı kural, ayrı hesap yok.
-- [ ] Takibi biten sinyal: stop veya vade dolunca bir kez sonuç satırı
+- [x] Takibi biten sinyal: stop veya vade dolunca bir kez sonuç satırı
       ("ALARK takibi bitti: stop, 14 günde -%5,2, alsaydın -167 TL")
+- b ✅ tamamlandı (21.12, bu commit; push edilmedi). Migration yok
+  (paper_positions.closed_notified_at 0009'dan beri vardı, ilk kez kullanıldı);
+  Worker'a dokunulmadı. Kod: src/notify/tracking.py (saf metin),
+  Repository.list_tracking / real_positions / finals_without_shadow /
+  claim_closed_notices / release_closed_notices, runner.attach_tracking.
+  * Takip bloğu tarama özetinin altına eklenir; BIST'te hisse+gümüş, kriptoda
+    kripto. Kapanmamış gölge (waiting_entry/open, ya da henüz gölgesi yok),
+    tüm kararlar; o koşuda yazılan sinyaller hariç. Blok run()'da
+    sync_shadow'dan SONRA kurulur (önceden kurulsaydı bir önceki koşunun
+    mark'larını gösterirdi). Okuma savepoint içinde; hata taramayı düşürmez,
+    özete "⚠️ Takip bloğu okunamadı" ve errors'a stage "takip".
+  * Kaynaklar ayrı: gölge rakamları yalnız v_signal_tracking (öneri ölçeği,
+    komisyon dahil); "Senin (gerçek fiyat, komisyonsuz, tüm alımların)"
+    satırı yalnız v_positions (gerçek ölçek, Worker fee=0 yazdığı için
+    komisyonsuz). Ölçek ≠ 1 ise satırın altına Worker Detay'ıyla birebir not.
+    Karar aldın ise "alsaydın" yerine "öneriyle" yazılır (blokta ve takip
+    bittide).
+  * "🏁 Takip bitti" evaluate koşusunda ayrı mesaj (kullanıcı kararı 21.12):
+    resmi sonuç (is_final) + gölge satırında closed_notified_at IS NULL. Tek
+    UPDATE ... WHERE closed_notified_at IS NULL RETURNING ile iddia; mesaj
+    yalnız dönen satırlardan. Telegram düşerse yalnız gitmeyen mesajın
+    iddiası aynı damgayla geri alınır, sonraki koşu yeniden dener. Kalan
+    risk: Telegram teslim edip hata dönerse bir kez çift mesaj; geri alma da
+    düşerse o satır hiç gitmez (loglanır). Süre: hisse/gümüşte giriş-çıkış
+    arası saklı mum sayısı (seans takvimi gümüşte TR tatil mumlarını
+    kaçırırdı), kriptoda takvim günü.
+  * İlk koşuda o ana kadarki resmi sonuçlar sessizce işaretlenir (kullanıcı
+    kararı), run_logs.notes "takip bitti geriye doldurma: N ...".
+  * Gölge satırı olmayan resmi sonuç "takip bitti" alamaz: kurgu yapılmaz,
+    errors'a stage "takip_bitti" ve notes'a sayı yazılır. Bu errors'a girdiği
+    için evaluate koşusu "partial" olur ve healthchecks fail ping alır;
+    çözülene kadar her gün görünür.
 - [x] Portföyüm: her pozisyonda son kapanışla güncel değer, gerçekleşmemiş
       kâr/zarar TL ve %, toplam portföy değeri ve nakit; fiyatın tarihi yazılır
-      (anlık değil, günlük kapanış). c ✅ tamamlandı (21.12, bu commit; push
-      edilmedi). Migration yok: v_positions.last_close_date 0009'dan beri var,
+      (anlık değil, günlük kapanış). c ✅ tamamlandı (21.12, 0ebaff7).
+      Migration yok: v_positions.last_close_date 0009'dan beri var,
       POSITIONS_SQL yalnız bu sütunu da okur (katalogda zaten, CI PREPARE eder);
       Python şema kontrolü etkilenmez (alembic head 0010_price_scale kalır).
       Ekran: "Son kapanış 200 TL (18.12 kapanışı)", altta "Fiyatlar günlük
@@ -230,11 +268,9 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       eşitliği ve 18:10'u kontrol eder. Ölçek: Portföyüm gerçek ölçektir
       (price_history'nin en yeni mumu, maliyet gerçek işlemlerden); öneri
       ölçeği yalnız sinyal rakamları içindir, burada uygulanmaz, çelişki yok.
-      Bulgular (düzeltilmedi): (1) bedelsiz/bölünmede transactions lot sayısı
-      güncellenmez, Portföyüm değeri o oranda düşük görünür; temettü nakdi de
-      kaydedilmez. Ayrı karar gerekir. (2) b dilimi notu: takip bloğundaki
-      "aldıysan gerçek maliyetle kâr/zarar" satırı gerçek ölçekte olmalı
-      (Portföyüm gibi), öneri ölçeğindeki gölge rakamlarıyla karıştırılmaz.
+      Bulgular: (1) bedelsiz/bölünme ve temettü kaydı → Temel kurallar,
+      "Gerçek para öncesi zorunlu" maddesine taşındı. (2) "Senin" satırı
+      gerçek ölçekte: b'de uygulandı.
       Rapor (21.12, düzeltme yok): 18.12 cuma TUPRS sinyalinin girişi kodda
       21.12 pazartesi açılışıdır: signal_date = mum tarihi (18.12), giriş =
       tarihi signal_date'ten büyük ilk mumun açılışı (measure.forward_candles,
@@ -352,6 +388,14 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
   aynı parametre farklı tiplerde kullanılmaz, gerekirse açık cast.
 - Slot, planlanan andan hesaplanır, çalışmanın başladığı andan değil.
 - Testler gerçek saate ve canlı veriye bağlı olamaz; saat parametreyle verilir.
+- Arife (21.12 rapor, düzeltme yok): holidays.country_holidays("TR") varsayılan
+  olarak yalnız 'public' kategorisini verir; arifeler 'half_day'
+  kategorisinde (19.03, 26.05, 28.10.2026; 08.03, 15.05, 28.10.2027). Python
+  ve Worker takviminde arife TAM seans günü sayılır. Seans var mı sorusu için
+  doğru (mum oluşur; bayatlık, giriş ve süre sayımı bozulmaz). Sınır:
+  arifede seans ~13:00'te biter, session_date'in 18:10 kuralı 13:00-18:10
+  arasında önceki seansı bekler; tarama 18:30'da olduğu için etkisiz. Yarım
+  gün mumunun düşük hacmi volume_spike'ı etkileyebilir; karar bekliyor.
 - Worker seans takvimi (worker/src/calendar.ts) 2028 sonuna kadar tatil
   içerir; 2029'dan önce TR_HOLIDAYS ve HOLIDAYS_COVER_UNTIL uzatılır
   (tests/test_worker_calendar.py holidays kütüphanesiyle karşılaştırır).

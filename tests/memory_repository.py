@@ -19,6 +19,7 @@ class _PaperRow:
         self.signal_id = signal_id
         self.position_id = position_id
         self.state = state
+        self.closed_notified_at: datetime | None = None
 
 
 class _Nested:
@@ -56,6 +57,9 @@ class MemoryRepository:
         self.results: dict[tuple[int, int], object] = {}
         self.marks: dict[int, object] = {}
         self.issues: list[dict] = []
+        # v_positions karşılığı: asset_id -> RealPosition (testler doldurur).
+        self.real: dict[int, object] = {}
+        self.fail_tracking = False
 
     def add_asset(
         self,
@@ -277,6 +281,113 @@ class MemoryRepository:
 
     def list_rates(self, series: str) -> list[tuple[date, Decimal]]:
         return sorted((day, rate) for name, day, rate in self.rates if name == series)
+
+    def _decision_status(self, signal_id: int) -> str | None:
+        found = next((item for item in self.decisions if item.signal_id == signal_id), None)
+        return None if found is None else found.status
+
+    def _shadow(self, signal_id: int) -> _PaperRow | None:
+        return next(
+            (row for row in self.paper if row.book == "shadow" and row.signal_id == signal_id),
+            None,
+        )
+
+    def list_tracking(self, asset_types: list[str], exclude_ids: list[int]) -> list:
+        from src.notify.tracking import TrackingRow
+
+        if self.fail_tracking:
+            raise RuntimeError("v_signal_tracking okunamadı")
+        found = []
+        for signal in self.signals:
+            asset = next(item for item in self.assets if item.id == signal.asset_id)
+            asset_type = asset_type_value(asset.asset_type)
+            if asset_type not in asset_types or signal.id in exclude_ids:
+                continue
+            row = self._shadow(signal.id)
+            status = None if row is None else row.state.status
+            if status == "closed":
+                continue
+            mark = None if row is None else self.marks.get(row.position_id)
+            mark_price = None if mark is None else mark.mark_price
+            distance = None
+            if row is not None and status == "open" and mark_price is not None and mark_price > 0:
+                distance = (mark_price - row.state.stop_price) / mark_price * 100
+            bars = self.prices.get(signal.asset_id, [])
+            last = max(bars, key=lambda candle: candle.date) if bars else None
+            found.append(
+                TrackingRow(
+                    signal_id=signal.id,
+                    asset_id=signal.asset_id,
+                    symbol=asset.symbol,
+                    asset_type=asset_type,
+                    signal_date=signal.signal_date,
+                    signal_price=Decimal(signal.price),
+                    suggested_quantity=Decimal(signal.suggested_quantity),
+                    stop_price=Decimal(signal.suggested_stop_price),
+                    decision_status=self._decision_status(signal.id),
+                    shadow_status=status,
+                    entry_date=None if row is None else row.state.entry_date,
+                    entry_price=None if row is None else row.state.entry_price,
+                    mark_date=None if mark is None else mark.mark_date,
+                    mark_price=mark_price,
+                    net_return_pct=None if mark is None else mark.net_return_pct,
+                    net_pnl_try=None if mark is None else mark.net_pnl_try,
+                    stop_distance_pct=distance,
+                    scale_factor=None if mark is None else mark.scale_factor,
+                    last_raw_close=None if last is None else last.close,
+                    last_raw_close_date=None if last is None else last.date,
+                )
+            )
+        return sorted(found, key=lambda item: (item.signal_date, item.signal_id), reverse=True)
+
+    def real_positions(self, asset_ids: list[int]) -> dict:
+        return {asset_id: self.real[asset_id] for asset_id in asset_ids if asset_id in self.real}
+
+    def finals_without_shadow(self) -> list[tuple[int, str, str]]:
+        found = []
+        for (signal_id, _horizon), result in sorted(self.results.items()):
+            if not result.is_final or self._shadow(signal_id) is not None:
+                continue
+            signal = next(item for item in self.signals if item.id == signal_id)
+            asset = next(item for item in self.assets if item.id == signal.asset_id)
+            found.append((signal_id, asset.symbol, asset_type_value(asset.asset_type)))
+        return found
+
+    def claim_closed_notices(self, stamp: datetime) -> list:
+        from src.notify.tracking import ClosedRow
+
+        claimed = []
+        for (signal_id, _horizon), result in sorted(self.results.items()):
+            row = self._shadow(signal_id)
+            if not result.is_final or row is None or row.closed_notified_at is not None:
+                continue
+            row.closed_notified_at = stamp
+            signal = next(item for item in self.signals if item.id == signal_id)
+            asset = next(item for item in self.assets if item.id == signal.asset_id)
+            claimed.append(
+                ClosedRow(
+                    position_id=row.position_id,
+                    signal_id=signal_id,
+                    symbol=asset.symbol,
+                    asset_type=asset_type_value(asset.asset_type),
+                    decision_status=self._decision_status(signal_id),
+                    entry_date=result.entry_date,
+                    exit_date=result.exit_date,
+                    exit_reason=result.exit_reason,
+                    net_return_pct=result.net_return_pct,
+                    net_pnl_try=result.net_pnl_try,
+                    asset_id=signal.asset_id,
+                )
+            )
+        return claimed
+
+    def release_closed_notices(self, position_ids: list[int], stamp: datetime) -> int:
+        released = 0
+        for row in self.paper:
+            if row.position_id in position_ids and row.closed_notified_at == stamp:
+                row.closed_notified_at = None
+                released += 1
+        return released
 
     def list_results(self) -> dict:
         from src.evaluation.measure import StoredResult

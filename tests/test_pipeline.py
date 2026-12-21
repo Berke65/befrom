@@ -385,7 +385,28 @@ def _scale_repo() -> tuple[MemoryRepository, object, object]:
         suggested_quantity=Decimal("10"),
         suggested_stop_price=Decimal("105"),
     )
+    _add_shadow(repo, 1)
     return repo, stock, bench
+
+
+def _add_shadow(repo: MemoryRepository, signal_id: int) -> int:
+    """Canlıda her sinyalin gölge satırı ilk senkronda açılır; evaluate testleri için."""
+    from src.portfolio.shadow import PaperState
+
+    signal = next(item for item in repo.signals if item.id == signal_id)
+    asset = next(item for item in repo.assets if item.id == signal.asset_id)
+    return repo.save_paper(
+        PaperState(
+            signal_id=signal_id,
+            asset_id=asset.id,
+            asset_type=asset.asset_type.value,
+            symbol=asset.symbol,
+            quantity=Decimal(signal.suggested_quantity),
+            stop_price=Decimal(signal.suggested_stop_price),
+            signal_date=signal.signal_date,
+            status="waiting_entry",
+        )
+    )
 
 
 def _scale_feed(monkeypatch, stock, bench, bars: list[Candle]) -> None:
@@ -451,3 +472,184 @@ def test_measure_version_bump_recalculates_silently(monkeypatch) -> None:
     assert stats.outgoing == []
     assert stats.recalculated_version == len(repo.results)
     assert f"{len(repo.results)} sonuç hesap sürümü değişimiyle yeniden hesaplandı" in stats.notes
+
+
+# --- Takip bloğu ve "takip bitti" (b dilimi) ----------------------------------------
+
+
+def _closed_texts(stats) -> list[str]:
+    return [item.text for item in stats.outgoing if item.text.startswith("🏁 Takip bitti")]
+
+
+def test_tracking_closed_is_sent_once_and_says_oneriyle_when_bought(monkeypatch) -> None:
+    repo, stock, bench = _scale_repo()
+    repo.open_pending_decision(1)
+    repo.decisions[0].status = "bought"
+    _scale_feed(monkeypatch, stock, bench, _bars_from(_SCALE_START, 40))
+
+    first = _evaluate(repo, now=_SCALE_NOW)
+    second = _evaluate(repo, now=_SCALE_NOW)
+
+    closed = _closed_texts(first)
+    assert len(closed) == 1
+    # 20 işlem günü ufku: mum sayısıyla (test mumları hafta sonunu da içerir).
+    assert closed[0].split("\n")[1].startswith("#1 AHGAZ: vade doldu (29.10), 20 işlem gününde %")
+    assert "öneriyle +" in closed[0] and "· aldın" in closed[0]
+    assert "alsaydın" not in closed[0]
+    message = next(item for item in first.outgoing if item.text.startswith("🏁"))
+    assert message.closed_position_ids == (1,)
+    assert message.closed_stamp is not None
+    assert _closed_texts(second) == []
+    assert not any("geriye doldurma" in note for note in first.notes)
+
+
+def test_tracking_closed_says_alsaydin_when_not_bought(monkeypatch) -> None:
+    repo, stock, bench = _scale_repo()
+    _scale_feed(monkeypatch, stock, bench, _bars_from(_SCALE_START, 40))
+    closed = _closed_texts(_evaluate(repo, now=_SCALE_NOW))
+    assert "alsaydın +" in closed[0] and "· karar yok" in closed[0]
+
+
+def test_first_run_backfills_old_finals_silently_but_sends_new_ones(monkeypatch) -> None:
+    earlier, stock, bench = _scale_repo()
+    _scale_feed(monkeypatch, stock, bench, _bars_from(_SCALE_START, 40))
+    _evaluate(earlier, now=_SCALE_NOW)
+
+    repo, stock, bench = _scale_repo()
+    repo.results = dict(earlier.results)  # #1'in resmi sonucu deploy'dan önce vardı
+    second = repo.create_signal(
+        asset_id=stock.id,
+        signal_date=_SCALE_SIGNAL + timedelta(days=1),
+        price=Decimal("118"),
+        total_score=Decimal("6"),
+        triggered_rules=[],
+        indicators_snapshot={},
+        suggested_amount_try=Decimal("1180"),
+        suggested_quantity=Decimal("10"),
+        suggested_stop_price=Decimal("105"),
+    )
+    _add_shadow(repo, second)
+    _scale_feed(monkeypatch, stock, bench, _bars_from(_SCALE_START, 40))
+
+    stats = _evaluate(repo, now=_SCALE_NOW)
+
+    assert "takip bitti geriye doldurma: 1 resmi sonuç sessizce işaretlendi [1]" in stats.notes
+    closed = _closed_texts(stats)
+    assert len(closed) == 1
+    assert f"#{second} AHGAZ" in closed[0]
+    assert "#1 AHGAZ" not in closed[0]
+    assert _closed_texts(_evaluate(repo, now=_SCALE_NOW)) == []
+
+
+def test_released_claim_is_sent_again(monkeypatch) -> None:
+    from src.jobs.runner import unsent_claims
+
+    repo, stock, bench = _scale_repo()
+    _scale_feed(monkeypatch, stock, bench, _bars_from(_SCALE_START, 40))
+    first = _evaluate(repo, now=_SCALE_NOW)
+    message = next(item for item in first.outgoing if item.text.startswith("🏁"))
+
+    # Telegram bu mesajı gönderemedi: yalnız gitmeyenin iddiası geri alınır.
+    others = [item for item in first.outgoing if item is not message]
+    claims = unsent_claims(first.outgoing, sent=others)
+    assert claims == [(message.closed_stamp, [1])]
+    assert unsent_claims(first.outgoing, sent=list(first.outgoing)) == []
+    assert repo.release_closed_notices([1], datetime(2000, 1, 1, tzinfo=TIMEZONE)) == 0
+    for stamp, ids in claims:
+        assert repo.release_closed_notices(ids, stamp) == 1
+
+    again = _closed_texts(_evaluate(repo, now=_SCALE_NOW))
+    assert len(again) == 1 and "#1 AHGAZ" in again[0]
+
+
+def test_final_without_shadow_row_is_made_visible_not_invented(monkeypatch) -> None:
+    repo, stock, bench = _scale_repo()
+    repo.paper = []  # gölge satırı yok
+    _scale_feed(monkeypatch, stock, bench, _bars_from(_SCALE_START, 40))
+
+    stats = _evaluate(repo, now=_SCALE_NOW)
+
+    assert _closed_texts(stats) == []
+    assert {
+        "symbol": "AHGAZ.IS",
+        "stage": "takip_bitti",
+        "message": "#1 resmi sonuç var, gölge satırı yok; takip bitti gönderilemiyor",
+    } in stats.errors
+    assert "1 resmi sonucun gölge satırı yok, takip bitti gönderilemedi: [1]" in stats.notes
+    assert repo.paper == []
+
+
+def _tracking_repo():
+    repo, stock, bench = _scale_repo()
+    repo.open_pending_decision(1)
+    return repo, stock, bench
+
+
+def test_tracking_block_reads_marks_at_call_time_after_the_shadow_sync() -> None:
+    from src.jobs.runner import ScanStats, attach_tracking
+    from src.notify.telegram import Outgoing
+    from src.portfolio.shadow import sync_shadow
+
+    repo, stock, _bench = _tracking_repo()
+    bars = _bars_from(_SCALE_START, 40)
+    repo.upsert_prices(stock.id, bars[:14])
+    sync_shadow(repo, bars[13].date)
+    stats = ScanStats(outgoing=[Outgoing(text="📊 Günlük Tarama (BIST)")])
+    assert attach_tracking(repo, stats, ["stock", "commodity"]) is None
+    text = stats.outgoing[0].text
+    assert text.startswith("📊 Günlük Tarama (BIST)\n\n🔎 Takip")
+    assert "#1 AHGAZ · 09.10 · karar yok" in text
+    assert "(14.10 kapanışı)" in text
+
+    # Sonraki koşu: yeni mum, senkron, blok yeni mark'ı gösterir.
+    repo.upsert_prices(stock.id, bars[:16])
+    sync_shadow(repo, bars[15].date)
+    later = ScanStats(outgoing=[Outgoing(text="özet")])
+    attach_tracking(repo, later, ["stock"])
+    assert "(16.10 kapanışı)" in later.outgoing[0].text
+    assert "Öneri 116,00 TL · Giriş 118,00 TL (10.10 açılışı) · Stop 105,00 TL" in later.outgoing[0].text
+
+
+def test_tracking_block_skips_new_signals_other_classes_and_survives_errors() -> None:
+    from src.jobs.runner import TRACKING_FAILED_TEXT, ScanStats, attach_tracking
+    from src.notify.telegram import Outgoing
+
+    repo, _stock, _bench = _tracking_repo()
+    fresh = ScanStats(outgoing=[Outgoing(text="özet")], created_signal_ids=[1])
+    attach_tracking(repo, fresh, ["stock"])
+    assert fresh.outgoing[0].text == "özet"
+
+    crypto = ScanStats(outgoing=[Outgoing(text="özet")])
+    attach_tracking(repo, crypto, ["crypto"])
+    assert crypto.outgoing[0].text == "özet"
+
+    assert attach_tracking(repo, ScanStats(), ["stock"]) is None  # ertelenen BIST: mesaj yok
+
+    repo.fail_tracking = True
+    broken = ScanStats(outgoing=[Outgoing(text="özet")])
+    error = attach_tracking(repo, broken, ["stock"])
+    assert error == {"symbol": "-", "stage": "takip", "message": "v_signal_tracking okunamadı"}
+    assert broken.outgoing[0].text == f"özet\n{TRACKING_FAILED_TEXT}"
+
+
+def test_tracking_block_real_line_uses_v_positions_not_the_shadow_mark() -> None:
+    from src.jobs.runner import ScanStats, attach_tracking
+    from src.notify.telegram import Outgoing
+    from src.notify.tracking import REAL_LABEL, RealPosition
+    from src.portfolio.shadow import sync_shadow
+
+    repo, stock, _bench = _tracking_repo()
+    repo.decisions[0].status = "bought"
+    bars = _bars_from(_SCALE_START, 40)
+    repo.upsert_prices(stock.id, bars[:14])
+    sync_shadow(repo, bars[13].date)
+    repo.real[stock.id] = RealPosition(
+        asset_id=stock.id, quantity=Decimal("5"), avg_cost=Decimal("117"),
+        last_close=Decimal("99.99"), last_close_date=bars[13].date,
+        unrealized_pnl=Decimal("-85.05"), unrealized_pnl_pct=Decimal("-14.54"),
+    )
+    stats = ScanStats(outgoing=[Outgoing(text="özet")])
+    attach_tracking(repo, stats, ["stock"])
+    text = stats.outgoing[0].text
+    assert f"{REAL_LABEL}: 5 lot, maliyet 117,00 TL → 99,99 TL (14.10): -85,05 TL (-%14,54)" in text
+    assert "öneriyle" in text and "alsaydın" not in text
