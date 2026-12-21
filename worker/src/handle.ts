@@ -29,7 +29,6 @@ import {
   undoDecision,
   type Query,
 } from "./sql";
-import { onHold } from "./stop";
 import { onTradeCallback, showMenu, tryTradeText } from "./trade";
 
 export interface Database {
@@ -128,7 +127,6 @@ export function callbackStep(data: string): string {
   if (parsed.kind === "detail") return "menu.detail";
   if (parsed.kind === "manual") return "trade.manual";
   if (parsed.kind === "today") return "trade.today";
-  if (parsed.kind === "hold") return "stop.hold";
   if (parsed.kind === "confirm") return parsed.signalId === 0 ? "trade.confirm" : "decision.confirm";
   return DECISION_STEPS[parsed.code] ?? "decision.unknown";
 }
@@ -149,10 +147,6 @@ async function onCallback(
 ): Promise<void> {
   const parsed = parseCallback(String(callback.data ?? ""));
   if (!parsed) return;
-  if (parsed.kind === "hold") {
-    await onHold(parsed.alertId, updateId, chat, callback, ctx);
-    return;
-  }
   if (
     parsed.kind === "sell"
     || parsed.kind === "detail"

@@ -40,7 +40,6 @@ def db(engine):
             text(
                 """
                 TRUNCATE TABLE
-                    stop_alerts,
                     signal_results,
                     benchmark_rates,
                     settings,
@@ -945,100 +944,3 @@ def test_weekly_report_data_on_postgres(db) -> None:
     assert data.realized_count == 1
     assert data.realized_pnl == Decimal("40")
     assert fresh > old
-
-
-# --- 0011_stop_alerts: gerçek pozisyon stop uyarısı ----------------------------------
-
-
-def test_stop_candidates_episode_scale_claims_and_release_on_postgres(db) -> None:
-    from dataclasses import replace
-
-    from src.notify.stop_alert import decide_alert
-
-    with db.begin() as conn:
-        asset = _asset(conn, "ALARK.IS")
-        signal = _signal(conn, asset)  # öneri stopu 36
-        conn.execute(
-            text(
-                """
-                INSERT INTO paper_positions (book, signal_id, asset_id, status, quantity, stop_price,
-                                             signal_date, scale_factor)
-                VALUES ('shadow', :signal, :asset, 'open', 25, 36, DATE '2026-12-01', 0.9)
-                """
-            ),
-            {"signal": signal, "asset": asset},
-        )
-        # Önceki dönem: elle alım ve tam satış (lot sıfır). Yeni dönem: sinyale bağlı alım.
-        _tx(conn, asset, "buy", "10", "40", "2026-12-01T09:00:00")
-        _tx(conn, asset, "sell", "10", "41", "2026-12-01T10:00:00")
-        new_tx = conn.execute(
-            text(
-                """
-                INSERT INTO transactions (tx_type, asset_id, quantity, price, fee, tx_date,
-                                          signal_id, source, created_at)
-                VALUES ('buy', :asset, 25, 40, 0, DATE '2026-12-01', :signal, 'button',
-                        TIMESTAMPTZ '2026-12-01 11:00:00+00')
-                RETURNING id
-                """
-            ),
-            {"asset": asset, "signal": signal},
-        ).scalar_one()
-        for day, low in (("2026-11-20", "30"), ("2026-12-02", "33"), ("2026-12-03", "32")):
-            conn.execute(
-                text(
-                    """
-                    INSERT INTO price_history (asset_id, date, open, high, low, close, volume)
-                    VALUES (:asset, CAST(:day AS date), 34, 35, :low, 33, 1)
-                    """
-                ),
-                {"asset": asset, "day": day, "low": low},
-            )
-    session = Session(db)
-    repo = Repository(session)
-    assert repo.stop_candidates(["crypto"], date(2026, 11, 1)) == []
-    [candidate] = repo.stop_candidates(["stock", "commodity"], date(2026, 11, 25))
-    assert candidate.episode_tx_id == new_tx and candidate.episode_start == date(2026, 12, 1)
-    assert candidate.quantity == Decimal("25") and candidate.last_alert is None
-    [stop] = candidate.stops
-    assert (stop.signal_id, stop.suggested_stop, stop.scale_factor) == (signal, Decimal("36"), Decimal("0.9"))
-    assert stop.real_stop == Decimal("32.4")
-    assert [item.day for item in candidate.candles] == [date(2026, 12, 2), date(2026, 12, 3)]
-
-    decision = decide_alert(candidate, date(2026, 12, 3))
-    assert decision.send and decision.candle.low == Decimal("32")
-    first = repo.claim_stop_alert(candidate, decision, date(2026, 12, 3))
-    assert first is not None
-    assert repo.claim_stop_alert(candidate, decision, date(2026, 12, 3)) is None  # aynı gün
-    assert repo.claim_stop_alert(candidate, decision, date(2026, 12, 4)) is None  # aynı mum
-    session.commit()
-
-    [again] = repo.stop_candidates(["stock"], date(2026, 11, 25))
-    assert again.last_alert is not None and again.last_alert.alert_id == first
-    assert again.last_alert.candle_date == date(2026, 12, 3) and again.last_alert.low == Decimal("32")
-
-    assert repo.claim_no_stop_notice(candidate, date(2026, 12, 3)) is not None
-    assert repo.claim_no_stop_notice(candidate, date(2026, 12, 4)) is None
-    other = replace(candidate, episode_tx_id=candidate.episode_tx_id + 1000)
-    assert repo.claim_no_stop_notice(other, date(2026, 12, 4)) is not None
-
-    session.execute(text("UPDATE stop_alerts SET snoozed_on = DATE '2026-12-03' WHERE id = :id"), {"id": first})
-    assert repo.release_stop_alerts([first]) == 0  # susturulmuşa dokunulmaz
-    session.execute(text("UPDATE stop_alerts SET snoozed_on = NULL WHERE id = :id"), {"id": first})
-    assert repo.release_stop_alerts([first]) == 1
-    session.commit()
-    session.close()
-
-
-def test_stop_alerts_migration_downgrades_and_upgrades_cleanly(db) -> None:
-    from alembic import command
-    from alembic.config import Config
-
-    config = Config("alembic.ini")
-    try:
-        command.downgrade(config, "0010_price_scale")
-        with db.connect() as conn:
-            assert conn.execute(text("SELECT to_regclass('stop_alerts')")).scalar() is None
-    finally:
-        command.upgrade(config, "head")
-    with db.connect() as conn:
-        assert conn.execute(text("SELECT to_regclass('stop_alerts')")).scalar() == "stop_alerts"
