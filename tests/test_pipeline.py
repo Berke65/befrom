@@ -653,3 +653,127 @@ def test_tracking_block_real_line_uses_v_positions_not_the_shadow_mark() -> None
     text = stats.outgoing[0].text
     assert f"{REAL_LABEL}: 5 lot, maliyet 117,00 TL → 99,99 TL (14.10): -85,05 TL (-%14,54)" in text
     assert "öneriyle" in text and "alsaydın" not in text
+
+
+# --- Haftalık karne (e dilimi) -------------------------------------------------------
+
+
+class _RunRepo(MemoryRepository):
+    """run() için slot ve çalışma kaydı yüzeyi."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.claimed: set[str] = set()
+        self.slot_status: dict[str, str] = {}
+        self.finished: list[dict] = []
+
+    def alembic_revision(self) -> str | None:
+        from src.db.schema_guard import code_revision
+
+        return code_revision()
+
+    def claim_slot(self, slot: str) -> bool:
+        if slot in self.claimed:
+            return False
+        self.claimed.add(slot)
+        return True
+
+    def set_slot_status(self, slot: str, status: str) -> None:
+        self.slot_status[slot] = status
+
+    def start_run(self, run_type: str):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(id=1, run_type=run_type)
+
+    def finish_run(self, run, **kwargs) -> None:
+        self.finished.append({"run_type": run.run_type, **kwargs})
+
+
+class _FakeSession:
+    def commit(self) -> None: ...
+    def rollback(self) -> None: ...
+    def close(self) -> None: ...
+
+
+def _report_run(monkeypatch, repo: _RunRepo) -> tuple[list, list]:
+    import src.jobs.runner as runner
+
+    sent: list = []
+    pings: list = []
+
+    def forbidden(*_args, **_kwargs):
+        raise AssertionError("karne koşusu tarama/ölçüm/senkron çağırmamalı")
+
+    monkeypatch.setattr(runner, "get_session_factory", lambda: _FakeSession)
+    monkeypatch.setattr(runner, "Repository", lambda _session: repo)
+    monkeypatch.setattr(runner, "get_settings", _settings)
+    monkeypatch.setattr(runner, "setup_logging", lambda: None)
+    for name in ("seed_assets", "seed_rule_weights", "seed_settings"):
+        monkeypatch.setattr(runner, name, lambda _repo: None)
+    for name in ("_scan", "_evaluate", "sync_shadow", "sync_random", "refresh_deposit", "collect_prices"):
+        monkeypatch.setattr(runner, name, forbidden)
+
+    def send(_token, _chat, items, *, sent=None):
+        for item in items:
+            sent_items.append(item)
+            if sent is not None:
+                sent.append(item)
+        return [], []
+
+    sent_items = sent
+    monkeypatch.setattr(runner, "send_outgoing", send)
+    monkeypatch.setattr(runner, "ping_mode", lambda mode, event, _urls: pings.append((mode, event)))
+    return sent, pings
+
+
+def test_report_run_only_reads_sends_once_per_slot_and_pings_report(monkeypatch) -> None:
+    from src.jobs.runner import run
+
+    repo = _RunRepo()
+    stock = repo.add_asset(symbol="AHGAZ.IS", name="Ahlatcı", asset_type=AssetType.stock)
+    repo.create_signal(
+        asset_id=stock.id,
+        signal_date=date(2026, 12, 22),
+        price=Decimal("40"),
+        total_score=Decimal("6"),
+        triggered_rules=[],
+        indicators_snapshot={},
+        suggested_amount_try=Decimal("400"),
+        suggested_quantity=Decimal("10"),
+        suggested_stop_price=Decimal("36"),
+    )
+    sent, pings = _report_run(monkeypatch, repo)
+
+    first = run("report", slot="report 2026-12-27 20:00")
+    second = run("report", slot="report 2026-12-27 20:00")  # yedek cron aynı slotu getirdi
+
+    assert (first, second) == ("success", "success")
+    assert len(sent) == 1
+    text = sent[0].text
+    assert text.startswith("📒 Haftalık Karne | 21.12–27.12.2026\n")
+    assert "Yeni sinyal: 1 · Aldın 0 · Almadın 0 · Süresi doldu 0 · Cevapsız 1" in text
+    assert "Resmi sonuç henüz yok" in text
+    assert repo.slot_status == {"report 2026-12-27 20:00": "done"}
+    assert [item["run_type"] for item in repo.finished] == ["report"]
+    assert pings == [("report", "success"), ("report", "success")]
+
+
+def test_report_run_fails_whole_instead_of_sending_half_a_report(monkeypatch) -> None:
+    import pytest
+    from src.jobs.runner import run
+
+    repo = _RunRepo()
+
+    def broken(*_args):
+        raise RuntimeError("v_signal_tracking okunamadı")
+
+    repo.weekly_report_data = broken
+    sent, pings = _report_run(monkeypatch, repo)
+
+    with pytest.raises(RuntimeError):
+        run("report", slot="report 2026-12-27 20:00")
+
+    assert sent == []
+    assert pings == [("report", "fail")]
+    assert repo.slot_status == {"report 2026-12-27 20:00": "failed"}

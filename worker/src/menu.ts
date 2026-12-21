@@ -310,7 +310,7 @@ export function reportText(input: {
     `Almadın: ${input.skipped}`,
     `Süresi doldu: ${input.expired}`,
     `Cevapsız: ${input.pending}`,
-    "Haftalık karne (sonuçlar, kıyaslar) yakında.",
+    "Haftalık karne (sonuçlar, kıyaslar) her pazar 20:00'de mesajla gelir.",
   ].join("\n");
 }
 

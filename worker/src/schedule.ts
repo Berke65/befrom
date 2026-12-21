@@ -1,7 +1,7 @@
 /** Tek cron her 15 dakikada uyanır. Hangi işin vakti geldiği bu tablodadır. */
 
 export interface ScheduleEntry {
-  job: "bist" | "crypto" | "evaluate" | "backup";
+  job: "bist" | "crypto" | "evaluate" | "backup" | "report";
   days: "daily" | "weekdays" | "sunday";
   time: string;
   lastAttempt: string;
@@ -13,6 +13,7 @@ export const SCHEDULE: ScheduleEntry[] = [
   { job: "bist", days: "weekdays", time: "18:30", lastAttempt: "21:00" },
   { job: "evaluate", days: "daily", time: "19:00", lastAttempt: "20:00" },
   { job: "backup", days: "sunday", time: "04:00", lastAttempt: "07:00" },
+  { job: "report", days: "sunday", time: "20:00", lastAttempt: "21:00" },
 ];
 
 export interface DueSlot {

@@ -94,3 +94,40 @@ def test_backup_slot_window_closes_at_07_00_on_sunday() -> None:
     assert line is not None
     assert "slot=backup 2026-12-20 04:00" in line
     assert "son deneme=2026-12-20 07:00" in line
+
+
+def _workflow(name: str) -> dict:
+    import yaml
+
+    data = yaml.safe_load(Path(f".github/workflows/{name}").read_text(encoding="utf-8"))
+    # PyYAML "on" anahtarını True olarak okur.
+    return data.get("on") or data.get(True)
+
+
+def test_every_calendar_cron_is_scheduled_and_mapped_to_its_mode() -> None:
+    """Worker'ın göremediği yedek cron'lar: takvimdeki her cron workflow'da ve Mod eşlemesinde."""
+    import yaml
+
+    scan_text = Path(".github/workflows/scan.yml").read_text(encoding="utf-8")
+    scan = yaml.safe_load(scan_text)
+    scan_on = scan.get("on") or scan.get(True)
+    scan_crons = {item["cron"] for item in scan_on["schedule"]}
+    backup_crons = {item["cron"] for item in _workflow("backup.yml")["schedule"]}
+    modes = scan_on["workflow_dispatch"]["inputs"]["mode"]["options"]
+    mode_steps = [
+        str(step.get("run") or "")
+        for job in scan["jobs"].values()
+        for step in job.get("steps") or []
+        if step.get("name") == "Mod"
+    ]
+    assert len(mode_steps) == 2  # tarama ve alert işi
+    for rule in RULES:
+        if rule.job == "backup":
+            assert rule.cron in backup_crons
+            continue
+        assert rule.cron in scan_crons, rule
+        assert rule.job in modes, rule
+        for run_text in mode_steps:
+            lines = [line for line in run_text.splitlines() if f"mode={rule.job}" in line]
+            assert any(f'"{rule.cron}"' in line for line in lines), (rule, lines)
+    assert scan_crons | backup_crons == {rule.cron for rule in RULES}
