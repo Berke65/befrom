@@ -66,7 +66,6 @@ jobs:
               "processed_updates",
               "v_positions",
               "v_cash",
-              "v_missed_signals",
               "v_signal_report",
           ]
           engine = create_engine(get_database_url())

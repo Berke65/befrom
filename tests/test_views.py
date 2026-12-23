@@ -248,64 +248,6 @@ def test_cash_stays_undefined_without_a_deposit_or_withdrawal(db) -> None:
     assert rows == []
 
 
-def test_missed_signal_uses_the_move_since_the_signal(db) -> None:
-    with db.begin() as conn:
-        asset_id = _asset(conn, "MISS.IS")
-        signal_id = conn.execute(
-            text(
-                """
-                INSERT INTO signals (
-                    asset_id, signal_date, price, total_score, triggered_rules,
-                    indicators_snapshot, suggested_amount_try, suggested_quantity,
-                    suggested_stop_price, created_at
-                )
-                VALUES (
-                    :asset_id, DATE '2026-12-01', 40, 6, '[]'::jsonb, '{}'::jsonb,
-                    1000, 25, 36, now()
-                )
-                RETURNING id
-                """
-            ),
-            {"asset_id": asset_id},
-        ).scalar_one()
-        conn.execute(
-            text(
-                """
-                INSERT INTO signal_decisions (signal_id, status)
-                VALUES (:signal_id, 'skipped')
-                """
-            ),
-            {"signal_id": signal_id},
-        )
-        conn.execute(
-            text(
-                """
-                INSERT INTO price_history (asset_id, date, open, high, low, close, volume)
-                VALUES
-                    (:asset_id, DATE '2026-12-01', 40, 40, 40, 40, 1),
-                    (:asset_id, DATE '2026-12-02', 30, 30, 30, 30, 1),
-                    (:asset_id, DATE '2026-12-03', 50, 50, 50, 50, 1)
-                """
-            ),
-            {"asset_id": asset_id},
-        )
-        row = conn.execute(
-            text(
-                """
-                SELECT missed_pnl, missed_pnl_pct, hit_stop, min_close, max_close
-                FROM v_missed_signals
-                WHERE signal_id = :id
-                """
-            ),
-            {"id": signal_id},
-        ).one()
-    assert _money(row.missed_pnl) == Decimal("250.00")
-    assert _money(row.missed_pnl_pct) == Decimal("25.00")
-    assert row.hit_stop is True
-    assert _money(row.min_close) == Decimal("30.00")
-    assert _money(row.max_close) == Decimal("50.00")
-
-
 def test_repository_refuses_an_oversell(db) -> None:
     from sqlalchemy.orm import Session
     from src.db.repository import Repository
@@ -344,7 +286,7 @@ def test_repository_refuses_an_oversell(db) -> None:
         session.rollback()
 
 
-def test_late_decision_updates_missed_list_and_report(db) -> None:
+def test_late_decision_updates_the_report(db) -> None:
     with db.begin() as conn:
         bought_asset = _asset(conn, "LATE.IS")
         skipped_asset = _asset(conn, "STAY.IS")
@@ -372,18 +314,13 @@ def test_late_decision_updates_missed_list_and_report(db) -> None:
             text("UPDATE signal_decisions SET status = 'skipped' WHERE signal_id = :id"),
             {"id": skipped_id},
         )
-        missed = {
-            row.signal_id
-            for row in conn.execute(text("SELECT signal_id FROM v_missed_signals")).all()
-        }
         report = conn.execute(
-            text("SELECT total, bought, skipped, unanswered FROM v_signal_report")
+            text("SELECT total, bought, skipped, pending, expired FROM v_signal_report")
         ).one()
-    assert missed == {skipped_id, open_id}
     assert report.total == 3
     assert report.bought == 1
     assert report.skipped == 1
-    assert report.unanswered == 1
+    assert (report.pending, report.expired) == (0, 1)
 
 
 def test_a_finished_slot_is_not_taken_again(db) -> None:
@@ -524,7 +461,7 @@ def test_measure_migration_downgrades_and_upgrades_cleanly(db) -> None:
                 "WHERE table_name = 'v_positions' ORDER BY ordinal_position"
             )
         ).scalars().all()
-    assert report_cols == ["total", "bought", "skipped", "unanswered", "pending", "expired"]
+    assert report_cols == ["total", "bought", "skipped", "pending", "expired"]
     assert position_cols[:10] == [
         "asset_id",
         "symbol",
@@ -540,7 +477,7 @@ def test_measure_migration_downgrades_and_upgrades_cleanly(db) -> None:
     assert position_cols[10:] == ["last_close_date"]
 
 
-def test_report_splits_expired_from_pending_and_keeps_the_old_column(db) -> None:
+def test_report_splits_expired_from_pending(db) -> None:
     with db.begin() as conn:
         ids = [_signal(conn, _asset(conn, f"R{index}.IS")) for index in range(4)]
         for signal_id, status in zip(ids, ["pending", "expired", "skipped", "bought"], strict=True):
@@ -550,7 +487,7 @@ def test_report_splits_expired_from_pending_and_keeps_the_old_column(db) -> None
             )
         report = conn.execute(text("SELECT * FROM v_signal_report")).one()
     assert (report.total, report.bought, report.skipped) == (4, 1, 1)
-    assert report.unanswered == 2
+    assert not hasattr(report, "unanswered")
     assert report.pending == 1
     assert report.expired == 1
 
@@ -1091,3 +1028,45 @@ def test_stop_alerts_migration_downgrades_and_upgrades_cleanly(db) -> None:
         command.upgrade(config, "head")
     with db.connect() as conn:
         assert conn.execute(text("SELECT to_regclass('stop_alerts')")).scalar() == "stop_alerts"
+
+
+# --- 0012_drop_legacy_views: eski view artıkları ----------------------------------
+
+
+def _report_columns(conn) -> list[str]:
+    return conn.execute(
+        text(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_name = 'v_signal_report' ORDER BY ordinal_position"
+        )
+    ).scalars().all()
+
+
+def test_legacy_views_migration_downgrades_to_the_last_definitions_and_back(db) -> None:
+    from alembic import command
+    from alembic.config import Config
+
+    with db.begin() as conn:
+        ids = [_signal(conn, _asset(conn, f"L{index}.IS")) for index in range(3)]
+        for signal_id, status in zip(ids, ["pending", "expired", "skipped"], strict=True):
+            conn.execute(
+                text("INSERT INTO signal_decisions (signal_id, status) VALUES (:id, :status)"),
+                {"id": signal_id, "status": status},
+            )
+    config = Config("alembic.ini")
+    try:
+        command.downgrade(config, "0011_stop_alerts")
+        with db.connect() as conn:
+            # 0009 REPORT_V2 (son tanım): unanswered aynı sırada geri gelir.
+            assert _report_columns(conn) == ["total", "bought", "skipped", "unanswered", "pending", "expired"]
+            assert conn.execute(text("SELECT unanswered FROM v_signal_report")).scalar() == 2
+            # 0004 MISSED (son tanım) bugünkü şemada kurulur ve okunur.
+            missed = conn.execute(text("SELECT signal_id FROM v_missed_signals")).scalars().all()
+            assert sorted(missed) == sorted(ids[1:])
+    finally:
+        command.upgrade(config, "head")
+    with db.connect() as conn:
+        assert conn.execute(text("SELECT to_regclass('v_missed_signals')")).scalar() is None
+        assert _report_columns(conn) == ["total", "bought", "skipped", "pending", "expired"]
+        row = conn.execute(text("SELECT total, bought, skipped, pending, expired FROM v_signal_report")).one()
+    assert tuple(row) == (3, 0, 1, 1, 1)

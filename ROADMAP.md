@@ -35,7 +35,7 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
    fiyat tarihi) ✅ → b (takip bloğu) ✅ → e (haftalık karne) ✅ → d (stop
    uyarıları) ✅ → f (USD/TRY çapraz kontrol; TCMB erişim teşhisini bekliyor, bu
    yüzden 21.12'de d'nin arkasına alındı) → g (temizlik: g1 karar etiketi ✅ →
-   g3 mevduat geriye doldurma ✅ → g2 eski view'lar) → fikir: Telegram
+   g3 mevduat geriye doldurma ✅ → g2 eski view'lar ✅) → fikir: Telegram
    "Şimdi yeniden çalıştır" butonu; ~21.12 mum karşılaştırması
 5. Faz 3 geriye dönük test (öne alındı, 2B 2. turdan hemen sonra)
 6. İzleme sürer; 4-8 hafta sonunda gerçek para kararı (Temel kurallar'daki
@@ -398,12 +398,17 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       fiyattır; sahte ölçek oluşur (giriş ve sonuç ölçek kadar şişer). Bu
       durumda scale_factor, price_rescale/price_revision kaydı ve Detay notu
       görünür kalır; tests/test_scale.py davranışı belgeler.
-- [ ] View değişiklikleri geriye uyumlu: önce sütun ekle, Worker okur, eski
+- [x] View değişiklikleri geriye uyumlu: önce sütun ekle, Worker okur, eski
       sütun sonraki dilimde silinir; migration ve Worker aynı commit. a2'den
-      sonra Worker v_missed_signals'ı ve v_signal_report.unanswered'ı okumuyor;
-      ikisi g dilimiyle silinecek (signal_outcomes silinmez, arşiv).
-      g dilimi notu (21.12): v_signal_report'taki eski "unanswered" kolonu
-      canlıda 1 gösteriyor, karne okumuyor; g'de temizlenecek.
+      (fe74fca) sonra Worker ve Python v_missed_signals'ı ve
+      v_signal_report.unanswered'ı okumuyor (git grep: fe74fca, bd3c86c,
+      b7a8bcf, e15a6fd, 076d591'de 0 eşleşme). g2 ✅ tamamlandı (23.12, bu
+      commit; push edilmedi): migration 0012_drop_legacy_views v_missed_signals'ı
+      siler, v_signal_report'u unanswered olmadan yeniden kurar (DROP + CREATE,
+      CASCADE yok). downgrade son tanımları kurar: v_missed_signals 0004 MISSED,
+      v_signal_report 0009 REPORT_V2. signal_outcomes silinmedi (arşiv). Worker
+      EXPECTED_REVISION 0012; deploy_worker.yml varlık listesinden
+      v_missed_signals çıktı; workerSqlCatalog değişmedi (Karne sorgusu aynı).
 - [x] g1 karar etiketi: takip bloğu ve "takip bitti" satırında süresi dolmuş
       karar "süresi doldu" yazar; bekleyen ya da karar satırı olmayan "karar
       yok" kalır. g1 ✅ tamamlandı (23.12, a9ba2c3; push edilmedi).
@@ -416,7 +421,7 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       değer (NULL dahil) yazılır. Yaş sınırı 21 gün (aşağıda Teknik notlar).
       Hesap sürümü artırılmadı: canlıda dolu mevduat yok (EVDS hiç başarılı
       olmadı); push öncesi kontrol: SELECT count(*) FROM signal_results WHERE
-      deposit_return_pct IS NOT NULL → 0. g3 ✅ tamamlandı (23.12, bu commit;
+      deposit_return_pct IS NOT NULL → 0. g3 ✅ tamamlandı (23.12, a34d28a;
       push edilmedi).
 - [ ] Fikir (g'den sonra): Telegram'a "Şimdi yeniden çalıştır" butonu.
       Worker workflow_dispatch tetikler, yalnız evaluate modu; günde birkaç
@@ -463,7 +468,7 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
   Migration'ı yalnız deploy workflow'u uygular.
 - Worker SQL sorguları CI'da gerçek Postgres'e PREPARE edilerek test edilir;
   aynı parametre farklı tiplerde kullanılmaz, gerekirse açık cast.
-- Alembic head 0011_stop_alerts (21.12); Worker EXPECTED_REVISION aynı
+- Alembic head 0012_drop_legacy_views (23.12); Worker EXPECTED_REVISION aynı
   (tests/test_worker_revision.py eşleşmeyi kontrol eder). Deploy önce alembic
   upgrade, sonra Worker; arada Python işleri şema kontrolünde atlar, eski
   Worker "Sistem güncelleniyor" der.
