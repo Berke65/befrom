@@ -35,7 +35,7 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
    fiyat tarihi) ✅ → b (takip bloğu) ✅ → e (haftalık karne) ✅ → d (stop
    uyarıları) ✅ → f (USD/TRY çapraz kontrol; TCMB erişim teşhisini bekliyor, bu
    yüzden 21.12'de d'nin arkasına alındı) → g (temizlik: g1 karar etiketi ✅ →
-   g3 mevduat geriye doldurma → g2 eski view'lar) → fikir: Telegram
+   g3 mevduat geriye doldurma ✅ → g2 eski view'lar) → fikir: Telegram
    "Şimdi yeniden çalıştır" butonu; ~21.12 mum karşılaştırması
 5. Faz 3 geriye dönük test (öne alındı, 2B 2. turdan hemen sonra)
 6. İzleme sürer; 4-8 hafta sonunda gerçek para kararı (Temel kurallar'daki
@@ -406,7 +406,18 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       canlıda 1 gösteriyor, karne okumuyor; g'de temizlenecek.
 - [x] g1 karar etiketi: takip bloğu ve "takip bitti" satırında süresi dolmuş
       karar "süresi doldu" yazar; bekleyen ya da karar satırı olmayan "karar
-      yok" kalır. g1 ✅ tamamlandı (23.12, bu commit; push edilmedi).
+      yok" kalır. g1 ✅ tamamlandı (23.12, a9ba2c3; push edilmedi).
+- [x] g3 mevduat geriye doldurma (migration yok): evaluate, deposit_return_pct
+      NULL olan kayıtlı sonuçları (bütün ufuklar, resmi dahil) oranlar varsa
+      doldurur (fill_deposit: yalnız NULL satır, başka kolon değişmez; bildirim
+      ve "takip bitti" tekrar gitmez; sayı run_logs.notes'a "mevduat geriye
+      doldurma: N sonuç"). Dönem kuralı: save_result yeni mevduat NULL iken eski
+      değeri yalnız giriş ve çıkış tarihi aynıysa korur; dönem değiştiyse yeni
+      değer (NULL dahil) yazılır. Yaş sınırı 21 gün (aşağıda Teknik notlar).
+      Hesap sürümü artırılmadı: canlıda dolu mevduat yok (EVDS hiç başarılı
+      olmadı); push öncesi kontrol: SELECT count(*) FROM signal_results WHERE
+      deposit_return_pct IS NOT NULL → 0. g3 ✅ tamamlandı (23.12, bu commit;
+      push edilmedi).
 - [ ] Fikir (g'den sonra): Telegram'a "Şimdi yeniden çalıştır" butonu.
       Worker workflow_dispatch tetikler, yalnız evaluate modu; günde birkaç
       kez sınırı; zamanlanmış koşu sırasında kilitli; yalnız kapanmış mumu
@@ -456,6 +467,14 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
   (tests/test_worker_revision.py eşleşmeyi kontrol eder). Deploy önce alembic
   upgrade, sonra Worker; arada Python işleri şema kontrolünde atlar, eski
   Worker "Sistem güncelleniyor" der.
+- Mevduat kapsama kuralı (g3, 23.12): girişten çıkışa her takvim günü için o
+  gün ya da öncesinde yayınlanmış, o günden en fazla 21 gün eski
+  (measure.DEPOSIT_RATE_MAX_AGE_DAYS) bir haftalık gözlem olmalı; bir gün bile
+  karşılanmazsa mevduat NULL, rakam uydurulmaz. Yayın gecikmesi: son hafta
+  yayınlanmadıysa önceki gözlem taşınır (1-2 hafta gecikme sınırın içinde);
+  EVDS 3 haftadan uzun erişilemezse yeni dönemler NULL kalır, oran gelince
+  fill_deposit doldurur. evds.carried_rate yaşsız kalır; sınır yalnız mevduat
+  hesabında.
 - Slot, planlanan andan hesaplanır, çalışmanın başladığı andan değil.
 - Testler gerçek saate ve canlı veriye bağlı olamaz; saat parametreyle verilir.
 - Arife (21.12 rapor, düzeltme yok): holidays.country_holidays("TR") varsayılan

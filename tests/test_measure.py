@@ -223,7 +223,8 @@ def test_deposit_is_stored_but_does_not_decide_success() -> None:
     candles += [
         _c(SIGNAL_DAY + timedelta(days=offset), "100", "101", "100", "101") for offset in (1, 2)
     ]
-    rates = [(date(2026, 1, 1), Decimal("4000"))]
+    # 21 günlük yaş sınırı içinde bir oran (eskiden 01.01 oranı ~11 ay taşınıyordu).
+    rates = [(SIGNAL_DAY - timedelta(days=7), Decimal("4000"))]
     bench = [_c(SIGNAL_DAY + timedelta(days=1), "100", "100", "100", "100")]
     result = _measure(candles, 2, rates=rates, benchmark=bench)
     assert result.deposit_return_pct is not None
@@ -422,3 +423,19 @@ def test_random_book_gets_the_same_commission() -> None:
     assert mark.net_return_pct == net_return_pct(
         Decimal("103.40"), Decimal("102.6038"), FEE
     ).quantize(Decimal("0.0001"))
+
+
+def test_deposit_rate_may_be_at_most_21_days_old() -> None:
+    from src.evaluation.measure import DEPOSIT_RATE_MAX_AGE_DAYS, deposit_return_pct
+
+    assert DEPOSIT_RATE_MAX_AGE_DAYS == 21
+    start, end = date(2026, 12, 1), date(2026, 12, 11)
+    withholding = Decimal("0.15")
+    # Dönemin son günü (10.12) için oran 19.11'den: 21 gün → hesaplanır.
+    ok = deposit_return_pct([(date(2026, 11, 19), Decimal("40"))], withholding, start, end)
+    assert ok is not None and ok > 0
+    # 18.11: 22 gün → NULL (eski oranla dolu görünmez).
+    assert deposit_return_pct([(date(2026, 11, 18), Decimal("40"))], withholding, start, end) is None
+    # Güncel oran gelince hesaplanır.
+    fresh = [(date(2026, 11, 18), Decimal("40")), (date(2026, 12, 4), Decimal("40"))]
+    assert deposit_return_pct(fresh, withholding, start, end) is not None

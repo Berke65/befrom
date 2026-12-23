@@ -528,13 +528,31 @@ class MemoryRepository:
                 exit_reason=row.exit_reason,
                 exit_date=row.exit_date,
                 net_return_pct=row.net_return_pct,
+                entry_date=row.entry_date,
+                deposit_return_pct=row.deposit_return_pct,
             )
             for key, row in self.results.items()
         }
 
     def save_result(self, signal_id: int, result, computed_at: datetime) -> None:
         del computed_at
-        self.results[(signal_id, result.horizon_days)] = result
+        key = (signal_id, result.horizon_days)
+        previous = self.results.get(key)
+        if (
+            previous is not None
+            and result.deposit_return_pct is None
+            and previous.entry_date == result.entry_date
+            and previous.exit_date == result.exit_date
+        ):
+            result = replace(result, deposit_return_pct=previous.deposit_return_pct)
+        self.results[key] = result
+
+    def fill_deposit(self, signal_id: int, horizon_days: int, value: Decimal) -> int:
+        row = self.results.get((signal_id, horizon_days))
+        if row is None or row.deposit_return_pct is not None:
+            return 0
+        self.results[(signal_id, horizon_days)] = replace(row, deposit_return_pct=value)
+        return 1
 
     def save_paper(self, state) -> int:
         for row in self.paper:

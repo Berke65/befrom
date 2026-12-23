@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
-from sqlalchemy import select, text
+from sqlalchemy import and_, case, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, selectinload
 
@@ -1054,6 +1054,8 @@ class Repository:
                 exit_reason=row.exit_reason,
                 exit_date=row.exit_date,
                 net_return_pct=Decimal(row.net_return_pct),
+                entry_date=row.entry_date,
+                deposit_return_pct=_dec(row.deposit_return_pct),
             )
             for row in self.session.scalars(stmt).all()
         }
@@ -1082,11 +1084,38 @@ class Repository:
             "computed_at": computed_at,
         }
         stmt = pg_insert(table).values(**values)
-        stmt = stmt.on_conflict_do_update(
-            index_elements=["signal_id", "horizon_days"],
-            set_={key: stmt.excluded[key] for key in values if key not in {"signal_id", "horizon_days"}},
+        updates = {key: stmt.excluded[key] for key in values if key not in {"signal_id", "horizon_days"}}
+        # Dönem kuralı: yeni mevduat NULL iken eski değer yalnız giriş ve çıkış
+        # tarihi aynıysa korunur; dönem değiştiyse eski değer başka döneme aittir.
+        updates["deposit_return_pct"] = case(
+            (
+                and_(
+                    stmt.excluded.deposit_return_pct.is_(None),
+                    table.c.entry_date == stmt.excluded.entry_date,
+                    table.c.exit_date == stmt.excluded.exit_date,
+                ),
+                table.c.deposit_return_pct,
+            ),
+            else_=stmt.excluded.deposit_return_pct,
         )
+        stmt = stmt.on_conflict_do_update(index_elements=["signal_id", "horizon_days"], set_=updates)
         self.session.execute(stmt)
+
+    def fill_deposit(self, signal_id: int, horizon_days: int, value: Decimal) -> int:
+        """Yalnız mevduatı NULL olan satırı doldurur; başka kolona dokunmaz."""
+        result = self.session.execute(
+            text(
+                """
+                UPDATE signal_results
+                SET deposit_return_pct = :value
+                WHERE signal_id = :signal_id
+                  AND horizon_days = :horizon
+                  AND deposit_return_pct IS NULL
+                """
+            ),
+            {"value": value, "signal_id": signal_id, "horizon": horizon_days},
+        )
+        return int(result.rowcount or 0)
 
     def list_signals(self) -> list[Signal]:
         stmt = (

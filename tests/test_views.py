@@ -950,6 +950,52 @@ def test_weekly_report_data_on_postgres(db) -> None:
     assert fresh > old
 
 
+# --- g3: mevduat geriye doldurma -------------------------------------------------------
+
+
+def test_save_result_keeps_deposit_only_for_the_same_period_and_fill_touches_only_null(db) -> None:
+    from dataclasses import replace
+
+    from src.evaluation.measure import HorizonResult
+
+    with db.begin() as conn:
+        asset = _asset(conn, "DEPO.IS")
+        signal = _signal(conn, asset)
+    session = Session(db)
+    repo = Repository(session)
+    stamp = datetime(2026, 12, 23, 16, 0, tzinfo=UTC)
+    base = HorizonResult(
+        horizon_days=20, is_final=True, entry_date=date(2026, 12, 2), entry_price=Decimal("40"),
+        exit_date=date(2026, 12, 30), exit_price=Decimal("42"), exit_reason="horizon",
+        gross_return_pct=Decimal("5"), net_return_pct=Decimal("4.6"), net_pnl_try=Decimal("46"),
+        max_gain_pct=Decimal("6"), max_drawdown_pct=Decimal("-1"), benchmark_return_pct=Decimal("1"),
+        deposit_return_pct=Decimal("2.5"), is_success=True, fee_rate=Decimal("0.002"),
+    )
+
+    def stored() -> tuple:
+        return session.execute(
+            text("SELECT deposit_return_pct, net_return_pct, exit_date FROM signal_results "
+                 "WHERE signal_id = :id AND horizon_days = 20"),
+            {"id": signal},
+        ).one()
+
+    repo.save_result(signal, base, stamp)
+    # Aynı dönem, yalnız net getiri değişti, mevduat hesaplanamadı → eski değer korunur.
+    repo.save_result(signal, replace(base, net_return_pct=Decimal("4.1"), deposit_return_pct=None), stamp)
+    assert stored() == (Decimal("2.5000"), Decimal("4.1000"), date(2026, 12, 30))
+    # Dönem değişti (çıkış tarihi), mevduat yok → NULL.
+    moved = replace(base, exit_date=date(2026, 12, 21), exit_reason="stop", deposit_return_pct=None)
+    repo.save_result(signal, moved, stamp)
+    assert stored()[0] is None and stored()[2] == date(2026, 12, 21)
+    # fill_deposit yalnız NULL'u doldurur, başka kolona dokunmaz; ikinci çağrı 0 satır.
+    assert repo.fill_deposit(signal, 20, Decimal("1.9")) == 1
+    assert repo.fill_deposit(signal, 20, Decimal("7")) == 0
+    assert stored() == (Decimal("1.9000"), Decimal("4.6000"), date(2026, 12, 21))
+    assert repo.list_results()[(signal, 20)].deposit_return_pct == Decimal("1.9000")
+    session.commit()
+    session.close()
+
+
 # --- 0011_stop_alerts: gerçek pozisyon stop uyarısı ----------------------------------
 
 

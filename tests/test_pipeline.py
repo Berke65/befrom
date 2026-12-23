@@ -902,3 +902,92 @@ def test_previous_episode_alert_does_not_count_and_zero_positions_still_note() -
     assert note == (
         "stop kontrolü (Hisse/Gümüş): 0 gerçek pozisyon, 0 bağlı stop, 0 stopsuz, 0 uyarı, 0 susturulmuş"
     )
+
+
+# --- Mevduat geriye doldurma (g3) -----------------------------------------------------
+
+
+def _weekly_rates(first: date, last: date) -> list[tuple[date, Decimal]]:
+    rows, day = [], first
+    while day <= last:
+        rows.append((day, Decimal("40")))
+        day += timedelta(days=7)
+    return rows
+
+
+def _fixed_fields(repo) -> dict:
+    return {
+        key: (row.net_return_pct, row.benchmark_return_pct, row.is_success, row.exit_reason,
+              row.exit_date, row.is_final, row.calc_version)
+        for key, row in repo.results.items()
+    }
+
+
+def _messages(stats) -> list[str]:
+    return [item.text for item in stats.outgoing]
+
+
+def test_null_deposit_is_backfilled_once_without_touching_anything_else(monkeypatch) -> None:
+    from src.data.evds import SERIES
+
+    repo, stock, bench = _scale_repo()
+    _scale_feed(monkeypatch, stock, bench, _bars_from(_SCALE_START, 40))
+    _evaluate(repo, now=_SCALE_NOW)
+    assert repo.results[(1, 20)].is_final and repo.results[(1, 20)].deposit_return_pct is None
+    before = _fixed_fields(repo)
+    closed_before = [row.closed_notified_at for row in repo.paper]
+
+    repo.replace_rates(SERIES, _weekly_rates(date(2026, 9, 25), date(2026, 11, 13)))
+    filled = _evaluate(repo, now=_SCALE_NOW)
+    assert all(row.deposit_return_pct is not None for row in repo.results.values())
+    assert f"mevduat geriye doldurma: {len(repo.results)} sonuç" in filled.notes
+    assert _fixed_fields(repo) == before
+    assert [row.closed_notified_at for row in repo.paper] == closed_before
+    assert _messages(filled) == []  # Sonuç Özeti, düzeltme, takip bitti yok
+
+    again = _evaluate(repo, now=_SCALE_NOW)
+    assert not any(note.startswith("mevduat geriye doldurma") for note in again.notes)
+    assert _messages(again) == []
+
+
+def test_deposit_stays_null_when_rates_start_after_entry(monkeypatch) -> None:
+    from src.data.evds import SERIES
+
+    repo, stock, bench = _scale_repo()
+    _scale_feed(monkeypatch, stock, bench, _bars_from(_SCALE_START, 40))
+    _evaluate(repo, now=_SCALE_NOW)
+    repo.replace_rates(SERIES, _weekly_rates(date(2026, 10, 20), date(2026, 11, 13)))  # giriş 10.10
+    stats = _evaluate(repo, now=_SCALE_NOW)
+    assert all(row.deposit_return_pct is None for row in repo.results.values())
+    assert not any(note.startswith("mevduat geriye doldurma") for note in stats.notes)
+
+
+def test_rewrite_keeps_deposit_only_for_the_same_period(monkeypatch) -> None:
+    from src.data.evds import SERIES
+
+    repo, stock, bench = _scale_repo()
+    repo.replace_rates(SERIES, _weekly_rates(date(2026, 9, 25), date(2026, 11, 13)))
+    _scale_feed(monkeypatch, stock, bench, _bars_from(_SCALE_START, 40))
+    _evaluate(repo, now=_SCALE_NOW)
+    kept = repo.results[(1, 20)].deposit_return_pct
+    assert kept is not None
+
+    # EVDS bu koşuda yok; yalnız net getiri değişir (veri düzeltmesi), dönem aynı → korunur.
+    repo.rates = []
+    _scale_feed(monkeypatch, stock, bench, _bars_from(_SCALE_START, 40, bump_from=20))
+    _evaluate(repo, now=_SCALE_NOW)
+    assert repo.results[(1, 20)].deposit_return_pct == kept
+
+    # Çıkış tarihi değişir (stop), oran yok → eski dönemin değeri yazılmaz: NULL.
+    bars = _bars_from(_SCALE_START, 40, bump_from=20)
+    bars[15] = replace(bars[15], low=Decimal("100"))
+    _scale_feed(monkeypatch, stock, bench, bars)
+    _evaluate(repo, now=_SCALE_NOW)
+    stopped = repo.results[(1, 20)]
+    assert stopped.exit_reason == "stop" and stopped.deposit_return_pct is None
+
+    # Oran gelince fill_deposit doldurur.
+    repo.replace_rates(SERIES, _weekly_rates(date(2026, 9, 25), date(2026, 11, 13)))
+    stats = _evaluate(repo, now=_SCALE_NOW)
+    assert repo.results[(1, 20)].deposit_return_pct is not None
+    assert any(note.startswith("mevduat geriye doldurma") for note in stats.notes)

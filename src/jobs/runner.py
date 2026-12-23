@@ -105,6 +105,7 @@ class EvalStats:
     created: int = 0
     recalculated_fee: int = 0
     recalculated_version: int = 0
+    filled_deposit: int = 0
     errors: list[dict] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     message: str = ""
@@ -630,6 +631,14 @@ def _evaluate(
                             stats.recalculated_version += 1
                         continue
                     if not result_changed(previous, result):
+                        # Mevduat geriye doldurma: yalnız NULL olan ve dönemi aynı satır.
+                        if (
+                            previous.deposit_return_pct is None
+                            and result.deposit_return_pct is not None
+                            and previous.entry_date == result.entry_date
+                            and repo.fill_deposit(signal.id, horizon, result.deposit_return_pct)
+                        ):
+                            stats.filled_deposit += 1
                         continue
                     repo.save_result(signal.id, result, utcnow())
                     if result.is_final:
@@ -689,6 +698,8 @@ def _evaluate(
                 {"symbol": signal.asset.symbol, "stage": "olcum", "message": str(exc)[:500]}
             )
 
+    if stats.filled_deposit:
+        stats.notes.append(f"mevduat geriye doldurma: {stats.filled_deposit} sonuç")
     if stats.recalculated_fee:
         stats.notes.append(f"{stats.recalculated_fee} sonuç fee_rate değişimiyle yeniden hesaplandı")
     if stats.recalculated_version:

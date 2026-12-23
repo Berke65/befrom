@@ -31,11 +31,14 @@ from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from src.config import DEFAULT_FEE_RATES, MEASURE_VERSION
-from src.data.evds import carried_rate, daily_factor
+from src.data.evds import daily_factor
 from src.data.types import Candle
 from src.evaluation.outcomes import horizons_for, uses_calendar_days
 
 _ONE = Decimal("1")
+DEPOSIT_RATE_MAX_AGE_DAYS = 21
+"""Mevduat hesabında taşınan haftalık oran, ilgili günden en fazla bu kadar takvim
+günü eski olabilir; daha eskiyse sonuç NULL (eski oranla dolu görünmesin)."""
 _HUNDRED = Decimal("100")
 
 
@@ -150,6 +153,21 @@ def benchmark_return_pct(
     return gross_return_pct(start, end)
 
 
+def _fresh_rate(ordered: list[tuple[date, Decimal]], day: date) -> Decimal | None:
+    """day'e kadarki son gözlem; DEPOSIT_RATE_MAX_AGE_DAYS'ten eskiyse None.
+
+    evds.carried_rate'in yaşsız davranışına dokunulmaz; sınır yalnız mevduattadır.
+    """
+    found: tuple[date, Decimal] | None = None
+    for observed, rate in ordered:
+        if observed > day:
+            break
+        found = (observed, rate)
+    if found is None or (day - found[0]).days > DEPOSIT_RATE_MAX_AGE_DAYS:
+        return None
+    return found[1]
+
+
 def deposit_return_pct(
     rates: list[tuple[date, Decimal]],
     withholding: Decimal,
@@ -157,7 +175,8 @@ def deposit_return_pct(
     end: date,
 ) -> Decimal | None:
     """Giriş-çıkış arası net mevduat. Her takvim günü o güne taşınan haftalık oranla
-    (evds.daily_factor, stopaj sonrası) bileşiklenir. Bir günün oranı yoksa None."""
+    (evds.daily_factor, stopaj sonrası) bileşiklenir. Bir günün oranı yoksa ya da
+    taşınan oran DEPOSIT_RATE_MAX_AGE_DAYS'ten eskiyse None."""
     days = (end - start).days
     if days <= 0:
         return Decimal("0")
@@ -167,7 +186,7 @@ def deposit_return_pct(
     factor = _ONE
     cache: dict[Decimal, Decimal] = {}
     for offset in range(days):
-        rate = carried_rate(ordered, start + timedelta(days=offset))
+        rate = _fresh_rate(ordered, start + timedelta(days=offset))
         if rate is None:
             return None
         if rate not in cache:
@@ -270,6 +289,8 @@ class StoredResult:
     exit_reason: str
     exit_date: date
     net_return_pct: Decimal
+    entry_date: date | None = None
+    deposit_return_pct: Decimal | None = None
 
 
 RESULT_CHANGE_PCT = Decimal("0.01")
