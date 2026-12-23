@@ -1070,3 +1070,46 @@ def test_legacy_views_migration_downgrades_to_the_last_definitions_and_back(db) 
         assert _report_columns(conn) == ["total", "bought", "skipped", "pending", "expired"]
         row = conn.execute(text("SELECT total, bought, skipped, pending, expired FROM v_signal_report")).one()
     assert tuple(row) == (3, 0, 1, 1, 1)
+
+
+def test_fx_divergence_record_on_postgres_does_not_block_and_is_written_once(db, monkeypatch) -> None:
+    """Kurulum kurallarla: data_quality_issues asset_id FK → var olan USDTRY=X varlığı;
+    UNIQUE (asset_id, issue_date, issue_type) → ikinci koşu ON CONFLICT DO NOTHING;
+    issue_type varchar(32) → 'fx_divergence' 13 karakter, CHECK yok; settings.key varchar(64)."""
+    import src.jobs.runner as runner
+    from src.config import TIMEZONE, USDTRY_SYMBOL
+
+    with db.begin() as conn:
+        asset_id = _asset(conn, USDTRY_SYMBOL)
+        conn.execute(
+            text("UPDATE assets SET asset_type = 'commodity', is_benchmark = true WHERE id = :id"),
+            {"id": asset_id},
+        )
+    session = Session(db)
+    repo = Repository(session)
+
+    def bar(day: date, close: str) -> Candle:
+        value = Decimal(close)
+        return Candle(date=day, open=value, high=value, low=value, close=value, volume=Decimal(0))
+
+    repo.upsert_prices(asset_id, [bar(date(2026, 12, 21), "43.25"), bar(date(2026, 12, 22), "43.40")])
+    session.commit()
+    monkeypatch.setattr(runner, "fetch_tcmb_usdtry", lambda _today: [(date(2026, 12, 22), Decimal("42.00"))])
+    at = datetime(2026, 12, 23, 18, 30, tzinfo=TIMEZONE)
+
+    _text, first, failure = runner.attach_fx_check(repo, at)
+    session.commit()
+    _text, second, _failure = runner.attach_fx_check(repo, at)
+    session.commit()
+
+    assert failure is None and first is not None and second is None
+    rows = session.execute(
+        text("SELECT issue_type, issue_date, excluded_until, details->>'right_close' FROM data_quality_issues")
+    ).all()
+    assert rows == [("fx_divergence", date(2026, 12, 22), None, "42.00")]
+    assert repo.is_signal_blocked(asset_id, date(2026, 12, 23)) is False
+    closes = session.execute(
+        text("SELECT close FROM price_history WHERE asset_id = :id ORDER BY date"), {"id": asset_id}
+    ).scalars().all()
+    assert [Decimal(c) for c in closes] == [Decimal("43.25"), Decimal("43.40")]
+    session.close()

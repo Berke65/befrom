@@ -229,4 +229,6 @@ def describe(issue: QualityIssue) -> str:
         left = issue.details.get("left_source") or "Binance"
         right = issue.details.get("right_source") or "BtcTurk"
         return f"{left} ve {right} kapanışı %{_pct_text(issue.details['gap_pct'])} ayrıştı, atlandı"
+    if issue.issue_type == "fx_divergence":
+        return f"Yahoo ve TCMB dolar kuru %{_pct_text(issue.details['gap_pct'])} ayrıştı, sinyal engellenmedi"
     return issue.issue_type

@@ -24,6 +24,7 @@ from src.config import (
 from src.data.candles import closed_candles
 from src.data.evds import SERIES as DEPOSIT_SERIES
 from src.data.evds import refresh_deposit
+from src.data.fx_tcmb import FxSkip, fetch_tcmb_usdtry
 from src.data.market import collect_prices
 from src.data.seed import seed_assets, seed_rule_weights, seed_settings
 from src.data.types import PriceTarget
@@ -82,6 +83,14 @@ from src.portfolio.budget import (
 )
 from src.portfolio.random_book import Eligible, place_random
 from src.portfolio.shadow import signal_candles, sync_random, sync_shadow
+from src.validation.fx_check import (
+    FX_ISSUE_TYPE,
+    SOURCE_TEXT,
+    FxResult,
+    note_text,
+    warning_text,
+)
+from src.validation.fx_check import compare as compare_fx
 from src.validation.quality import QualityIssue, describe, inspect_candles
 
 logger = logging.getLogger(__name__)
@@ -817,6 +826,53 @@ STOP_LOOKBACK_DAYS = 20
 STOP_LABELS = {("stock", "commodity"): "Hisse/Gümüş", ("crypto",): "Kripto"}
 
 
+def attach_fx_check(repo: Repository, now: datetime) -> tuple[str, Outgoing | None, dict | None]:
+    """Yahoo USDTRY=X ile TCMB döviz alış çapraz kontrolü (BIST taraması; yalnız uyarı).
+
+    EVDS'ye ulaşılamaması, seri doğrulanamaması ya da 40 sn süre sınırı beklenen
+    durumdur: yalnız not düşer, errors'a yazılmaz, koşu success kalır. errors yalnız
+    beklenmeyen kod hatası için. Ayrışmada data_quality_issues'a excluded_until boş
+    kayıt düşer (sinyal engellenmez) ve mum günü başına bir kez uyarı gider.
+    """
+    from src.config import USDTRY_SYMBOL
+
+    try:
+        asset = repo.get_by_symbol(USDTRY_SYMBOL)
+        if asset is None:
+            result = FxResult.skipped("USDTRY=X varlığı yok")
+        else:
+            candles = closed_candles(repo.get_prices(asset.id), asset_type="commodity", now=now)
+            try:
+                observations = fetch_tcmb_usdtry(now.astimezone(TIMEZONE).date())
+            except FxSkip as skip:
+                result = FxResult.skipped(skip.reason)
+            else:
+                result = compare_fx(candles, observations, now)
+        outgoing = None
+        if result.status == "ayrıştı" and asset is not None and result.yahoo_date is not None:
+            with repo.session.begin_nested():
+                repo.add_quality_issue(
+                    asset_id=asset.id,
+                    issue_date=result.yahoo_date,
+                    issue_type=FX_ISSUE_TYPE,
+                    details=result.details(),
+                    excluded_until=None,
+                )
+                first = repo.mark_notice_once(FX_ISSUE_TYPE, result.yahoo_date.isoformat())
+            if first:
+                outgoing = Outgoing(text=warning_text(result), label="kur uyarısı")
+        text = note_text(result)
+        logger.info(text)
+        return text, outgoing, None
+    except Exception as exc:
+        logger.exception("USD/TRY kontrolü beklenmeyen hata verdi")
+        return (
+            f"USD/TRY kontrol: hata · {SOURCE_TEXT}",
+            None,
+            {"symbol": USDTRY_SYMBOL, "stage": "kur_kontrol", "message": redact(str(exc))[:500]},
+        )
+
+
 def attach_stop_alerts(
     repo: Repository, stats: ScanStats, asset_types: list[str], today: date
 ) -> tuple[str, dict | None]:
@@ -1103,6 +1159,13 @@ def run(mode: str, *, slot: str | None = None, manual: bool = False) -> str:
                         if stop_failure is not None:
                             errors.append(stop_failure)
                         messages.extend(scan_stats.outgoing)
+                        if scan_types == ["stock", "commodity"]:
+                            fx_text, fx_outgoing, fx_failure = attach_fx_check(repo, now)
+                            notes.append(fx_text)
+                            if fx_outgoing is not None:
+                                messages.append(fx_outgoing)
+                            if fx_failure is not None:
+                                errors.append(fx_failure)
                     messages.extend(evaluated_outgoing)
                     if notice and repo.mark_notice_once("evds", now.date().isoformat()):
                         messages.append(Outgoing(text=notice, label="evds uyarısı"))

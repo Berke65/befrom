@@ -6,6 +6,7 @@ from dataclasses import replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
+import pytest
 from src.config import DEFAULT_RULE_WEIGHTS, TIMEZONE, Settings
 from src.data.types import Candle
 from src.db.models import AssetType
@@ -1073,3 +1074,76 @@ def test_report_slot_stays_taken_while_sending(monkeypatch, caplog) -> None:
     assert f"slot zaten alınmış: {slot}, iş atlandı" in caplog.text
     assert [item["run_type"] for item in repo.finished] == ["report"]  # tek karne
     assert repo.slot_status[slot] == "done"
+
+
+def _bist_run(monkeypatch, repo: _RunRepo, fetch) -> tuple[list, list]:
+    """run('bist') yüzeyi: tarama boş, senkronlar no-op; yalnız kur kontrolü gerçek."""
+    import src.jobs.runner as runner
+    from src.jobs.runner import ScanStats
+
+    sent: list = []
+    pings: list = []
+    monkeypatch.setattr(runner, "get_session_factory", lambda: _FakeSession)
+    monkeypatch.setattr(runner, "Repository", lambda _session: repo)
+    monkeypatch.setattr(runner, "get_settings", _settings)
+    monkeypatch.setattr(runner, "setup_logging", lambda: None)
+    for name in ("seed_assets", "seed_rule_weights", "seed_settings"):
+        monkeypatch.setattr(runner, name, lambda _repo: None)
+    monkeypatch.setattr(runner, "_scan", lambda *_a, **_k: ScanStats())
+    monkeypatch.setattr(runner, "refresh_deposit", lambda _repo, _today: None)
+    monkeypatch.setattr(runner, "sync_shadow", lambda *_a: None)
+    monkeypatch.setattr(runner, "sync_random", lambda *_a: None)
+    monkeypatch.setattr(runner, "attach_tracking", lambda *_a: None)
+    monkeypatch.setattr(runner, "attach_stop_alerts", lambda *_a: ("stop kontrolü: 0", None))
+    monkeypatch.setattr(runner, "fetch_tcmb_usdtry", fetch)
+
+    def send(_token, _chat, items, *, sent=None):
+        for item in items:
+            sent_items.append(item)
+            if sent is not None:
+                sent.append(item)
+        return [], []
+
+    sent_items = sent
+    monkeypatch.setattr(runner, "send_outgoing", send)
+    monkeypatch.setattr(runner, "ping_mode", lambda mode, event, _urls: pings.append((mode, event)))
+    return sent, pings
+
+
+@pytest.mark.parametrize("reason", ["EVDS erişilemedi: URLError", "seri doğrulanamadı (ad=-, frekans=-)", "süre"])
+def test_bist_run_stays_success_when_evds_is_unreachable(monkeypatch, reason) -> None:
+    from src.data.fx_tcmb import FxSkip
+    from src.jobs.runner import run
+
+    def skip(_today):
+        raise FxSkip(reason)
+
+    repo = _RunRepo()
+    repo.add_asset(symbol="USDTRY=X", name="Dolar/TL", asset_type=AssetType.commodity, is_benchmark=True)
+    sent, pings = _bist_run(monkeypatch, repo, skip)
+
+    status = run("bist", slot="bist 2026-12-28 18:30")
+
+    assert status == "success"
+    assert pings == [("bist", "success")]
+    finished = repo.finished[-1]
+    assert finished["status"] == "success" and finished["errors"] == []
+    assert f"USD/TRY kontrol: atlandı ({reason}) · fiyat kaynağı Yahoo" in finished["notes"]
+    assert all(item.label != "kur uyarısı" for item in sent)
+
+
+def test_bist_run_unexpected_fx_bug_is_an_error(monkeypatch) -> None:
+    from src.jobs.runner import run
+
+    def broken(_today):
+        raise ZeroDivisionError("hata")
+
+    repo = _RunRepo()
+    repo.add_asset(symbol="USDTRY=X", name="Dolar/TL", asset_type=AssetType.commodity, is_benchmark=True)
+    _sent, pings = _bist_run(monkeypatch, repo, broken)
+
+    status = run("bist", slot="bist 2026-12-28 18:30")
+
+    assert status == "partial"
+    assert [item["stage"] for item in repo.finished[-1]["errors"]] == ["kur_kontrol"]
+    assert pings == [("bist", "fail")]

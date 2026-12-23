@@ -34,7 +34,7 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
    fiyat tarihi) ✅ → b (takip bloğu) ✅ → e (haftalık karne) ✅ → d (stop
    uyarıları) ✅ → g (temizlik: g1 karar etiketi ✅ → g3 mevduat
    geriye doldurma ✅ → g2 eski view'lar ✅ → g4 karne gönderim kanıtı ✅) → f
-   (USD/TRY çapraz kontrol; EVDS engeli kalktı, 23.12) → fikir: Telegram
+   (USD/TRY çapraz kontrol, dar kapsam) ✅ → fikir: Telegram
    "Şimdi yeniden çalıştır" butonu; ~21.12 mum karşılaştırması
 5. Faz 3 geriye dönük test (öne alındı, 2B 2. turdan hemen sonra)
 6. İzleme sürer; 4-8 hafta sonunda gerçek para kararı (Temel kurallar'daki
@@ -102,7 +102,8 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       sanal pozisyon; stop kırılınca veya en uzun vadede kapanır (hisse/gümüş
       20 işlem günü, kripto 30 gün); günlük snapshot
 - [x] Kıyaslar: BIST 100, mevduat (TCMB EVDS, EVDS_API_KEY), dolar,
-      gram altın (GC=F × USDTRY / 31.1035), rastgele seçim portföyü
+      gram altın (GC=F × USDTRY / 31.1035; not 23.12: XAU_GRAM yalnız
+      hesaplanıyor, hiçbir ölçüm ya da kıyas okumuyor), rastgele seçim portföyü
       (aynı evren, seed kayıtlı)
 - [x] Gümüş dinamik eşik: tatil boşluğunda gün sayısına göre, sabit %8
       yerine 20 günlük oynaklık
@@ -451,16 +452,52 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       * Yeniden deneme değişmedi: with_retry her hatayı 3 kez dener (2 sn,
         4 sn); 429/retry_after'a özel davranış yok (bugün de yoktu).
       * Worker yeniden deploy edilmeli (MARK_DISPATCHED_SQL ve dispatch.ts).
-      g4 ✅ tamamlandı (23.12, bu commit; push edilmedi).
+      g4 ✅ tamamlandı (23.12, 3faaed5; push edilmedi).
 - [ ] Fikir (g'den sonra): Telegram'a "Şimdi yeniden çalıştır" butonu.
       Worker workflow_dispatch tetikler, yalnız evaluate modu; günde birkaç
       kez sınırı; zamanlanmış koşu sırasında kilitli; yalnız kapanmış mumu
       ölçer (açık mum ölçülmez).
-- [ ] TCMB resmi USD/TRY kuru (EVDS) ile Yahoo USDTRY=X çapraz kontrolü; fark
+- [x] TCMB resmi USD/TRY kuru (EVDS) ile Yahoo USDTRY=X çapraz kontrolü; fark
       eşiği aşarsa veri uyarısı (dolar ve gram altın kıyası için). Eşik %2,
       yalnız uyarı, gümüş sinyali engellenmez; hafta sonu/tatilde en son
       yayınlanmış TCMB günüyle karşılaştırılır, gün farkı 3'ten büyükse
       karşılaştırma yapılmaz ve loglanır; uyarıda iki tarih de yazılır.
+      f ✅ tamamlandı (23.12, bu commit; push edilmedi), dar kapsam:
+      * Yalnız BIST taramasında, son kapanmış Yahoo USDTRY mumu ile TCMB
+        döviz alış (aday seri TP.DK.USD.A.YTL) karşılaştırılır. Fiyatın tek
+        kaynağı Yahoo kalır: TCMB değeri price_history'ye yazılmaz; puan,
+        sinyal, gram gümüş, dolar kıyası, signal_results ve gölge değişmez.
+        Migration yok; Worker değişmedi.
+      * Seri kodu varsayılmaz: her çağrıda serieList ad ve frekansı
+        doğrulanır (Türkçe harfe dayanıklı: İ/i, I/ı, Ş/ş). Ad "ABD Doları"
+        ve "Alış" (efektif değil), frekans iş günü/günlük değilse atlanır.
+        İlk canlı BIST logundaki "EVDS kur seri ... ad=... frekans=..."
+        satırıyla doğrulanacak.
+      * İleriye bakma: D tarihli kur yalnız koşu D 15:30 TR ya da sonrasıysa
+        kullanılır; mumdan sonraki tarihli gözlem kullanılmaz. DOĞRULANACAK:
+        EVDS'deki tarihin ilan günü mü geçerlilik günü mü olduğu canlıda
+        doğrulanmadı (TCMB gösterge kuru D günü ~15:30 ilan edilip ertesi
+        gün işlemlerinde geçerli olabilir); kural ilan günü varsayımına
+        göre yazıldı, ilk loglardaki tarihlerle kontrol edilecek.
+      * Taşıma: tarihi mum günü ya da öncesi olan en yeni gözlem; en fazla
+        3 takvim günü (fx_check.FX_MAX_GAP_DAYS), aşılırsa "atlandı (TCMB N
+        gün eski: tarih / tarih)". Uzun bayramlarda kontrol atlanır.
+      * Sonuç her BIST koşusunda run_logs.notes'a: "USD/TRY kontrol: tamam |
+        AYRIŞTI | atlandı (sebep) · ... · fiyat kaynağı Yahoo".
+      * Ayrışma (> %2; tam %2 uyarı değil): data_quality_issues'a
+        fx_divergence, excluded_until boş (sinyal engellenmez), iki kaynak,
+        iki tarih, iki değer; mum günü başına bir Telegram uyarısı.
+      * EVDS'ye ulaşılamaması, HTTP hatası, seri doğrulanamaması ve toplam
+        40 sn süre sınırı yalnız not düşer: errors'a yazılmaz, koşu success
+        kalır, healthchecks'e fail gitmez. errors (stage kur_kontrol) yalnız
+        beklenmeyen kod hatası için.
+      * Bulgular: kontrol, gümüşün %8 sıçrama sınırının altında kalan %2–8
+        arası Yahoo kur hatalarını görünür kılar. TCMB alış ortalama kurun
+        biraz altında ve saatler farklı (TCMB ~15:30, Yahoo gün sonu); sert
+        kur günlerinde veri hatası olmadan uyarı çıkabilir. Gram altın
+        kapsam dışı (tüketicisi yok). Kaynağı TCMB'ye çevirmek ayrı karar:
+        gümüş puanını, sinyalleri ve kayıtlı sonuçları değiştirir, hesap
+        sürümü gerekir; yapılmadı.
 - [ ] Gerçek işlem komisyonu bu turun kapsamı dışında: Worker butonla alışta
       fee=0 yazıyor. Bu sürdükçe karnedeki "senin seçimlerin vs sistem"
       karşılaştırması sistem aleyhine eşitsizdir (sistem komisyon dahil,
