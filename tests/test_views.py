@@ -575,7 +575,7 @@ def test_results_and_tracking_view_on_postgres(db) -> None:
         text(
             """
             SELECT horizon_days, is_final, exit_reason, exit_price, deposit_return_pct,
-                   benchmark_return_pct
+                   benchmark_return_pct, entry_date, exit_date, net_return_pct
             FROM signal_results ORDER BY horizon_days
             """
         )
@@ -589,7 +589,15 @@ def test_results_and_tracking_view_on_postgres(db) -> None:
     assert {row.exit_reason for row in rows} == {"stop"}
     assert {Decimal(row.exit_price) for row in rows} == {Decimal("95")}
     assert rows[0].deposit_return_pct is not None
-    assert rows[2].deposit_return_pct is None
+    # g3 dönem kuralı: yeniden yazımda giriş ve çıkış tarihi aynı, yeni mevduat NULL
+    # (oran yok) → eski değer korunur; net/komisyon/kıyas yeni ölçümle ezilir.
+    # Çıkış tarihi değişince NULL olması:
+    # test_save_result_keeps_deposit_only_for_the_same_period_and_fill_touches_only_null.
+    assert (rows[2].entry_date, rows[2].exit_date) == (date(2026, 12, 4), date(2026, 12, 6))
+    assert (again.entry_date, again.exit_date) == (rows[2].entry_date, rows[2].exit_date)
+    assert again.deposit_return_pct is None
+    assert rows[2].deposit_return_pct == Decimal("0.1564")
+    assert rows[2].net_return_pct == Decimal("-8.6734")
     assert rows[2].benchmark_return_pct is None
     assert (stored[(signal_id, 20)].fee_rate, stored[(signal_id, 20)].calc_version) == (
         Decimal("0.003000"),
