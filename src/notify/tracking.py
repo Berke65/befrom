@@ -91,6 +91,9 @@ def decision_label(status: str | None) -> str:
         return "aldın"
     if status == "skipped":
         return "almadın"
+    if status == "expired":
+        return "süresi doldu"
+    # Bekleyen (pending) ya da karar satırı olmayan: gerçekten cevapsız.
     return "karar yok"
 
 

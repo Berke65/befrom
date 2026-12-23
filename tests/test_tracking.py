@@ -95,7 +95,9 @@ def test_waiting_row_and_decision_labels() -> None:
     text = build_tracking_block([waiting], {})
     assert "#13 ASELS · 18.12 · karar yok → giriş bekleniyor (sinyalden sonraki mumun açılışı)" in text
     assert "· karar yok" in build_tracking_block([_row(decision_status=None)], {})
-    assert "· karar yok" in build_tracking_block([_row(decision_status="expired")], {})
+    expired = build_tracking_block([_row(decision_status="expired")], {})
+    assert "· süresi doldu" in expired and "karar yok" not in expired
+    assert "· karar yok" in build_tracking_block([_row(decision_status="pending")], {})
     assert "· almadın" in build_tracking_block([_row(decision_status="skipped")], {})
 
 
@@ -187,3 +189,10 @@ def test_held_days_skip_weekends_and_holidays() -> None:
     # 28.10 → 30.10: 29.10 Cumhuriyet Bayramı, 2 seans.
     assert held_days("commodity", date(2026, 10, 28), date(2026, 10, 30)) == 2
     assert held_days("crypto", date(2026, 11, 20), date(2026, 12, 19)) == 30
+
+
+def test_closed_line_says_expired_apart_from_unanswered() -> None:
+    expired = build_closed_message([_closed(decision_status="expired")])
+    assert expired.endswith("· süresi doldu") and "alsaydın" in expired
+    assert build_closed_message([_closed(decision_status="pending")]).endswith("· karar yok")
+    assert build_closed_message([_closed(decision_status=None)]).endswith("· karar yok")

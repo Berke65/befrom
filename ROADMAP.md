@@ -34,7 +34,8 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 4. Faz 2B 2. tur, dilim sırası: a1 ✅ → a2 ✅ → fiyat ölçeği ✅ → c (Portföyüm
    fiyat tarihi) ✅ → b (takip bloğu) ✅ → e (haftalık karne) ✅ → d (stop
    uyarıları) ✅ → f (USD/TRY çapraz kontrol; TCMB erişim teşhisini bekliyor, bu
-   yüzden 21.12'de d'nin arkasına alındı) → g (eski view temizliği) → fikir: Telegram
+   yüzden 21.12'de d'nin arkasına alındı) → g (temizlik: g1 karar etiketi ✅ →
+   g3 mevduat geriye doldurma → g2 eski view'lar) → fikir: Telegram
    "Şimdi yeniden çalıştır" butonu; ~21.12 mum karşılaştırması
 5. Faz 3 geriye dönük test (öne alındı, 2B 2. turdan hemen sonra)
 6. İzleme sürer; 4-8 hafta sonunda gerçek para kararı (Temel kurallar'daki
@@ -285,8 +286,9 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 - [x] Sinyal detayı: giriş, bugün, en yüksek/en düşük, stop durumu, kıyaslar
       (a2, fe74fca)
 - [x] Stop uyarıları butonlu, yalnız gerçekten tutulan pozisyonlar için
-      (v_positions; gölge/rastgele değil). d ✅ tamamlandı (21.12, bu commit;
-      push edilmedi). Migration 0011_stop_alerts (yalnız yeni tablo), Worker
+      (v_positions; gölge/rastgele değil). d ✅ tamamlandı (21.12, e15a6fd; CI #58'de
+      e'nin test kurulumu yüzünden kırmızı, geri alındı; yeniden uygulandı
+      eb49c0d, test düzeltmesi 076d591). Migration 0011_stop_alerts (yalnız yeni tablo), Worker
       EXPECTED_REVISION 0011. Şu an gerçek pozisyon yok: canlıda görünür etki yok.
   * Etkin stop: pozisyon dönemindeki (lot en son sıfıra indikten sonra)
     sinyale bağlı alımların stoplarından gerçek ölçekte EN YÜKSEĞİ
@@ -402,6 +404,9 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       ikisi g dilimiyle silinecek (signal_outcomes silinmez, arşiv).
       g dilimi notu (21.12): v_signal_report'taki eski "unanswered" kolonu
       canlıda 1 gösteriyor, karne okumuyor; g'de temizlenecek.
+- [x] g1 karar etiketi: takip bloğu ve "takip bitti" satırında süresi dolmuş
+      karar "süresi doldu" yazar; bekleyen ya da karar satırı olmayan "karar
+      yok" kalır. g1 ✅ tamamlandı (23.12, bu commit; push edilmedi).
 - [ ] Fikir (g'den sonra): Telegram'a "Şimdi yeniden çalıştır" butonu.
       Worker workflow_dispatch tetikler, yalnız evaluate modu; günde birkaç
       kez sınırı; zamanlanmış koşu sırasında kilitli; yalnız kapanmış mumu
