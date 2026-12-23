@@ -28,9 +28,21 @@ parametre arama ve ayar yok.
   (src/portfolio/random_book.py).
 - Ağırlıklar `DEFAULT_RULE_WEIGHTS`, komisyonlar `DEFAULT_FEE_RATES`
   (hisse %0,2, kripto %0,2, gümüş %1), bütçe 13.000 TL. İkinci formül yazılmaz.
-- Mum penceresi: her karar günü D için canlıdaki gibi D'ye kadar olan son
+- ~~Mum penceresi: her karar günü D için canlıdaki gibi D'ye kadar olan son
   2 yıllık mumlar (config.HISTORY_PERIOD = "2y"). Tüm geçmiş verilmez, uzun
-  ortalamalar canlıdan farklı çıkmasın.
+  ortalamalar canlıdan farklı çıkmasın.~~ (23.12.2026, koşudan önce değişti;
+  bkz. Değişiklik kaydı)
+- Mum penceresi (canlının başlangıçtaki indirmesi; tüm geçmiş verilmez, uzun
+  ortalamalar canlıdan farklı çıkmasın):
+  - hisse ve gümüş: D'den 2 takvim yılı önceki günden SONRAKİ mumlar (o gün
+    hariç; 29 Şubat → 28 Şubat). Canlı Yahoo indirmesi `period="2y"`
+    (config.HISTORY_PERIOD).
+  - kripto: D'ye kadar son 500 kapanmış mum. Canlı Binance indirmesi
+    `limit = 500` (config.OHLCV_LIMIT); `HISTORY_PERIOD` kriptoda kullanılmıyor.
+  - Not: canlı tarama veritabanındaki bütün fiyat geçmişini okur ve geçmiş
+    budanmaz; canlı pencere zamanla büyür. Test, başlangıçtaki pencereyi alır.
+- Kayıt yuvarlaması canlıdaki gibi (runner `_save_signal`): sinyal fiyatı,
+  stopu ve adedi 8 hane, puan 2 hane. Ölçüm kayıtlı (yuvarlanmış) stopla.
 - İleriye bakma yok: D kararı yalnız D ve öncesindeki mumlarla verilir.
   Kanıt testi (F3-d): D'den sonraki mumlar değiştirilince D ve öncesindeki
   kararlar (sinyal, stop, adet, rastgele havuz) aynı kalır.
@@ -50,6 +62,19 @@ parametre arama ve ayar yok.
   dönemi yalnız bilgi amaçlı raporlanır.
 - Son karar günü 2026-11-20: hissede 20 seanslık, kriptoda 30 günlük ufuk
   veri indirme gününden önce tamamlanır.
+- **Tarama anı** (23.12.2026, koşudan önce eklendi):
+  - hisse ve gümüş: D günü 18:30 TR (canlı BIST taraması), tek taramada
+    birlikte; en fazla 5 sinyal ve bütçe canlıdaki gibi ortak.
+  - kripto: D+1 09:00 TR (canlı sabah taraması). Karar günü D = mum tarihi;
+    tekrar kuralının "bugün"ü D+1. Akşam taraması aynı mumu görür, canlıda da
+    tekrar kuralına takılır; testte ikinci karar yok.
+- **Bağımsız koşular** (23.12.2026, koşudan önce eklendi): üç birim, her biri
+  boş durumla başlar (tekrar kuralı ve kalite engeli geçmişi yok):
+  BIST hüküm (2021-01-01..2026-11-20), BIST bilgi (2012-01-01..2020-12-31),
+  kripto hüküm (2022-03-01..2026-11-20). Hüküm sonucu bilgi döneminin
+  verisinden etkilenmez. Gümüş iki BIST biriminde de hisseyle birlikte
+  taranır, satırları her zaman "bilgi". Bedeli: birim başındaki ilk 10 günde
+  önceki sinyallerden gelen tekrar engeli yok.
 
 ## 4. Evren
 
@@ -119,6 +144,17 @@ DEĞİL, bütün dönemi kapsayacak şekilde yapılır. Yoklamaya göre seri
 
 **Gümüş için hüküm verilmez:** tek varlık, rastgele havuzu yok. Yalnız bilgi.
 
+**Gümüşün hisse kesimine etkisi** (23.12.2026, koşudan önce eklendi; bkz. §11
+gümüş ileriye bakma): BIST hüküm biriminde gümüşün ilk 5 kesimini değiştirdiği
+günler, hisse sinyali çıkan günlerin %5'ini AŞARSA hisse hükmü "kararsız" olur
+("yetersiz" ise yetersiz kalır).
+- Kesimi değiştirdiği gün: gümüş o gün ilk 5'te (bütçeden önceki sıralamada)
+  ve aynı gün, aynı durumla gümüşsüz yapılan karar farklı hisse sinyalleri
+  veriyor (sembol, adet, fiyat ya da stop). Karşı-olgu yalnız ölçüm içindir,
+  hiçbir şey yazmaz ve sonraki günleri etkilemez.
+- Hisse sinyali çıkan gün: BIST hüküm biriminde en az bir hisse sinyali
+  kaydedilen karar günü.
+
 Kural bazında başarı gösterilmez.
 
 ## 8. Duyarlılık
@@ -132,6 +168,10 @@ sınıfın hükmü **"kararsız"** olur. "Yetersiz" hükmü duyarlılıktan etki
    değişimi %10,5'i aşan pozisyonlar hem sinyalden hem rastgeleden
    çıkarıldığında elde edilen sonuç. Canlı hisse sıçrama sınırı %10
    (config.STOCK_JUMP_LIMIT). %10,5 yuvarlama payı bırakır.
+   Tutma süresi (23.12.2026, koşudan önce netleşti): D kapanışından giriş
+   günü kapanışına olan değişim DAHİL, çıkış günü dahil, ardışık kapanışlar
+   arası |değişim|. Tam %10,5 kalır, üstü çıkar. Rastgeleden çıkarma her
+   tekrarda pozisyon bazında yapılır.
 
 ## 9. Rapor
 
@@ -203,6 +243,18 @@ Alınamayan varlık yok.
   (gap'te açılıştan) çıkış; tavan/taban kilidi ve likidite yok sayılır.
 - **Kripto:** canlıda günde iki kez taranıyor; testte her kapanmış günlük mum
   için bir karar.
+- **Gümüşte istem dışı ileriye bakma** (23.12.2026, koşudan önce eklendi):
+  canlı BIST taraması 18:30 TR'de; o saatte gümüş vadeli (SI=F) ve muhtemelen
+  USD/TRY günlük mumu henüz kapanmamış, canlı karar yarım mumla verilir.
+  Geçmiş veride D mumu kesinleşmiş halde; test gümüş kararında 18:30'da
+  bilinmeyen kapanışı kullanır. Gümüş hükümsüz; hisseye etkisi en fazla 5
+  sınırı üzerinden, §7'deki %5 kuralıyla sınırlanır ve raporda sayılır.
+- **Kripto giriş saati** (23.12.2026, koşudan önce eklendi; kodda doğrulandı):
+  karar D+1 09:00 TR'de, giriş fiyatı ise D+1 mumunun açılışı, yani 00:00 UTC
+  = 03:00 TR, karardan yaklaşık 6 saat önce (kripto mum tarihi UTC günü,
+  src/data/candles.py; giriş ilk ileri mumun açılışı, measure.py `walk`).
+  Rastgele kıyasta iki tarafı da aynı şekilde etkiler; mevduat kıyasında
+  düzeltmez. Ölçüm değiştirilmedi (canlıdaki gölge ölçümle aynı).
 - **Stopaj:** tarih boyunca sabit %17,5 (gerçekte değişti); %0 duyarlılığı
   bölüm 8'de.
 - **%10 fiyat sınırı:** BIST günlük ±%10 sınırının yürürlük tarihi
@@ -225,6 +277,29 @@ Alınamayan varlık yok.
 - **Yetersiz:** hüküm yok, canlı izleme sürer.
 - Hiçbir sonuçta parametre ayarı yapılmaz.
 
+## 13. Tek koşu kuralı
+
+(23.12.2026, koşudan önce eklendi)
+- Gerçek veriyle koşu BİR KEZ yapılır (F3-f), rapor kodu bittikten sonra.
+- Yalnız teknik hatada (çökme, zaman aşımı, veri indirme hatası) aynı kod ve
+  aynı parametrelerle tekrarlanır. Her deneme (tarih, koşu numarası, commit,
+  hata) bu belgeye kayda geçer.
+- Sonuç görüldükten sonra yeniden koşulmaz; parametre, tohum, dönem ya da kod
+  değiştirilerek tekrar yapılmaz.
+
 ## Değişiklik kaydı
 
 - 23.12.2026: ilk sürüm (ön kayıt, koşudan önce).
+- 23.12.2026 (F3-d, koşudan önce; hiçbir sonuç görülmedi):
+  1. Mum penceresi (§2): kripto için "son 2 yıl" canlıyla çelişiyordu (canlı
+     Binance indirmesi 500 mum). Hisse ve gümüş: D'den 2 takvim yılı sonrası;
+     kripto: son 500 mum. Kayıt yuvarlaması canlıdaki gibi.
+  2. Gümüş (§7, §11): canlı karar 18:30'da kapanmamış mumla; testte ileriye
+     bakma bilinen yanlılık. Ek kural: gümüşün ilk 5 kesimini değiştirdiği
+     günler hisse sinyali çıkan günlerin %5'ini aşarsa hisse hükmü "kararsız".
+  3. Bağımsız koşular (§3): üç birim, boş durumla.
+  4. Duyarlılık 2 tutma süresi (§8): D kapanışı → giriş günü kapanışı dahil.
+  5. Kripto tarama anı (§3): D+1 09:00 TR, karar günü = mum tarihi.
+  6. Kripto giriş saati (§11): giriş karardan ~6 saat önce; bilinen yanlılık,
+     ölçüm değişmedi.
+  7. Tek koşu kuralı (§13).

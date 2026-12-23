@@ -35,7 +35,7 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
    uyarıları) ✅ → g (temizlik: g1 karar etiketi ✅ → g3 mevduat
    geriye doldurma ✅ → g2 eski view'lar ✅ → g4 karne gönderim kanıtı ✅) → f
    (USD/TRY çapraz kontrol, dar kapsam) ✅ → push akışı (önce dalda test,
-   bkz. Teknik notlar) ✅ → Sonuç Özeti ara ölçüm metni ✅ (23.12, bu commit;
+   bkz. Teknik notlar) ✅ → Sonuç Özeti ara ölçüm metni ✅ (23.12, fe742a7;
    is_final=false satırda "ara ölçüm, resmi sonuç değil" ve "Sonuç:" yerine
    "Şu an kıyasın üstünde/altında" ya da "Şu an kıyas yok", net < 0 ise
    "; net getiri sıfırın altında"; resmi sonuç metni aynen, hesap ve kayıt
@@ -550,9 +550,49 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       * Dilim sırası (23.12'de değişti): F3-a veri yoklaması ✅ → F3-c gün
         seçimini saf fonksiyona ayırma (canlı davranış aynı; sonuç üretmediği
         için ön kaydı bozmaz) ✅ → F3-b BACKTEST.md (ön kayıt, veri yoklamasından
-        sonra) ✅ → F3-d motor → F3-e rapor + workflow → F3-f koşu ve yorum.
-      * F3-b ✅ tamamlandı (23.12, bu commit; test/f3-b dalı, main'e
-        alınmadı): docs/BACKTEST.md ön kayıt, sonuç görülmeden sabitlendi;
+        sonra) ✅ → F3-d motor ✅ → F3-e rapor + workflow → F3-f koşu ve yorum.
+      * F3-d ✅ tamamlandı (23.12, bu commit; test/f3-d dalı, main'e
+        alınmadı): geriye dönük test motoru, yalnız sentetik veriyle sınandı,
+        gerçek veriyle koşu YOK (ilk ve tek koşu F3-f). src/backtest/engine.py
+        (birimler, bellek SelectionPort'u, Engine.decide/run_decisions/measure,
+        gümüş karşı-olgusu), positions.py (measure_horizon sarmalayıcısı, %0
+        stopajlı mevduat, tutma süresi en büyük kapanış değişimi), randoms.py
+        (pick_random ile 1000 tekrar, havuz ölçüm önbelleği), output.py
+        (birim başına signals.csv, days.csv, randoms.csv, manifest.json;
+        deterministik, F3-e okur). Canlı kod değişmedi; kayıt yuvarlaması
+        runner._price/_money ile. BACKTEST.md koşudan önce değişti (Değişiklik
+        kaydı): kripto penceresi 500 mum, gümüş ileriye bakma + %5 kesim kuralı,
+        bağımsız birimler, duyarlılık 2 tutma süresi, kripto tarama anı D+1
+        09:00, kripto giriş saati yanlılığı, tek koşu kuralı.
+        Kanıt testleri: (a) D sonrası mumlar değişince D ve öncesi kararlar
+        ve rastgele seçimler aynı (hisse+gümüş ve kripto); (b) bilinen cevap
+        (tests/test_backtest_known_answer.py, eşikler koşudan önce: saf
+        rastgele |t| < 3, +%1 kayma t > 3, −%1 kayma t < −3, n ≥ 5); (c) canlı
+        runner._scan ile ardışık günlerde aynı sinyaller ve aynı rastgele havuz
+        (hisse+gümüş 29 seans, kripto 24 gün); (d) aynı tohum bayt bayt aynı
+        dosyalar, başka tohum yalnız rastgele sütunları değiştirir; (e) elle
+        hesap: ufuk, stop, gap, ölçülemeyen, iki stopajlı mevduat; ayrıca ölçüm
+        diliminin canlı measure_horizon ile aynı sonucu verdiği.
+        Bilinen cevap, ağır deneme (yerel, BACKTEST_HEAVY=1; 12 hisse,
+        01.03-31.12.2024, 200 tekrar; 5 tohum, hepsi eşiği geçti; n, ortalama
+        fark puanı, t): rastgele 101: 41, −2,21, −2,33; 102: 36, −0,37, −0,32;
+        103: 30, +2,85, +1,88; 104: 38, −0,46, −0,43; 105: 42, −0,65, −0,60.
+        Avantaj: 101: 37, +11,77, 5,03; 102: 35, +14,85, 6,97; 103: 17, +16,68,
+        5,56; 104: 38, +9,45, 4,49; 105: 29, +18,18, 10,67. Zarar: 101: 15,
+        −3,38, −5,94; 102: 15, −4,31, −6,65; 103: 12, −2,92, −4,61; 104: 14,
+        −3,77, −5,79; 105: 14, −4,31, −7,18. Zararda fark küçük (stop kaybı
+        sınırlar), avantajda sinyal sayısı düşer (yukarı kayan varlık sinyal
+        vermeyi keser). CI'da tek tohum (101), 12 hisse × 4 ay: ilk deneme
+        8 hisse × 3 ayda avantajda yalnız 3 sinyal verdi (n ≥ 5 şartı), boy
+        büyütüldü; tohum ve eşik değişmedi. Yeni testler tek koşuda yerelde
+        ~45 sn (CI'da 3 kez koşar).
+        Süre (yerel, sentetik): motor varlık-gün başına ~10,7 ms (göstergeler,
+        puan, kalite, pencere), bir günün 1000 tekrarı ~0,2 sn. Tahmin: BIST
+        hüküm ~150 bin varlık-gün ≈ 27 dk + rastgele ≤ 5 dk; BIST bilgi ~190
+        bin ≈ 34 dk + ≤ 7,5 dk; kripto ~17 bin ≈ 3 dk + ~1,5 dk. Tek çekirdekte
+        ~80 dk; F3-e önerisi: tek iş, 2 süreç ((BIST hüküm + kripto) | BIST
+        bilgi), 120 dk sınır, hüküm çıktısı önce yazılır; ~45-60 dk.
+      * F3-b ✅ tamamlandı (23.12, 10d5998; main'de): docs/BACKTEST.md ön kayıt, sonuç görülmeden sabitlendi;
         koşudan sonra değişiklik yalnız belgenin "Değişiklik kaydı"na tarih ve
         sebeple. Dönem (karar günü): hisse hüküm 2021-01-01..2026-11-20, bilgi
         2012-01-01..2020-12-31; kripto hüküm 2022-03-01..2026-11-20; gümüş
@@ -607,6 +647,13 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
         8. (ek) Rastgele pozisyon stopu yuvarlanmadan saklanıyor (ör.
            36.9032999999999996; ATR float'tan); sinyal stopu 8 haneye
            yuvarlanıyor. Ölçümü etkilemiyor, kayıtta tutarsız.
+        9. (F3-d) Canlı gümüş kararı 18:30 TR'de kapanmamış mumla veriliyor:
+           SI=F (ve muhtemelen USD/TRY) günlük mumu o saatte açık; closed_candles
+           gümüşte de hissenin 18:10 kuralını uyguluyor. Karar yarım mumla,
+           ölçüm kesinleşmiş mumla yapılır.
+        10. (F3-d) Kripto giriş fiyatı karar anından önce: karar D+1 09:00 TR,
+           giriş D+1 mumunun açılışı (00:00 UTC = 03:00 TR, ~6 saat önce). Gölge
+           ve testte aynı; gerçek alımda bu fiyat artık alınamaz.
       * F3-a ✅ tamamlandı (23.12, 795893c; canlıda): "Geriye dönük
         test - veri yoklaması (F3-a)" workflow'u (backtest_probe.yml, yalnız
         elle, 30 dk sınır, tahmini 6-10 dk, yalnız EVDS_API_KEY). Getiri,
@@ -639,7 +686,7 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
   çalıştır. 401/403'te Worker günde bir Telegram uyarısı atar.
 - Migration'lar geriye uyumlu yazılır (önce ekle, sonra kullan, sonra sil).
   Migration'ı yalnız deploy workflow'u uygular.
-- Push akışı (23.12, 7e25a84; test/ci-akisi dalında, main'e alınmadı): ÖNCE
+- Push akışı (23.12, 7e25a84; 10d5998 ile main'e alındı): ÖNCE
   DALDA TEST, YEŞİLSE MAIN.
   1. İş test/<dilim> dalına push edilir; ci.yml yalnız test/** dallarında (ve
      elle / çağrıyla) koşar: Postgres, normal/+30/+400 gün, ruff, vitest, tsc.
