@@ -35,7 +35,11 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
    uyarıları) ✅ → g (temizlik: g1 karar etiketi ✅ → g3 mevduat
    geriye doldurma ✅ → g2 eski view'lar ✅ → g4 karne gönderim kanıtı ✅) → f
    (USD/TRY çapraz kontrol, dar kapsam) ✅ → push akışı (önce dalda test,
-   bkz. Teknik notlar) ✅ → fikir: Telegram
+   bkz. Teknik notlar) ✅ → Sonuç Özeti ara ölçüm metni ✅ (23.12, bu commit;
+   is_final=false satırda "ara ölçüm, resmi sonuç değil" ve "Sonuç:" yerine
+   "Şu an kıyasın üstünde/altında" ya da "Şu an kıyas yok", net < 0 ise
+   "; net getiri sıfırın altında"; resmi sonuç metni aynen, hesap ve kayıt
+   değişmedi; tests/test_outcome_message.py) → fikir: Telegram
    "Şimdi yeniden çalıştır" butonu; ~21.12 mum karşılaştırması
 5. Faz 3 geriye dönük test (öne alındı, 2B 2. turdan hemen sonra)
 6. İzleme sürer; 4-8 hafta sonunda gerçek para kararı (Temel kurallar'daki
@@ -614,7 +618,7 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
   çalıştır. 401/403'te Worker günde bir Telegram uyarısı atar.
 - Migration'lar geriye uyumlu yazılır (önce ekle, sonra kullan, sonra sil).
   Migration'ı yalnız deploy workflow'u uygular.
-- Push akışı (23.12, bu commit; test/ci-akisi dalında, main'e alınmadı): ÖNCE
+- Push akışı (23.12, 7e25a84; test/ci-akisi dalında, main'e alınmadı): ÖNCE
   DALDA TEST, YEŞİLSE MAIN.
   1. İş test/<dilim> dalına push edilir; ci.yml yalnız test/** dallarında (ve
      elle / çağrıyla) koşar: Postgres, normal/+30/+400 gün, ruff, vitest, tsc.

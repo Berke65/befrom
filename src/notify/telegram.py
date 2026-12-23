@@ -418,10 +418,11 @@ def build_outcome_message(
     for line in _shown_outcomes(lines):
         name = display_name(line.symbol, line.asset_type)
         bench = "yok" if line.benchmark_return_pct is None else fmt_pct(line.benchmark_return_pct)
-        verdict = "Başarılı" if line.is_success else "Başarısız"
         label = _horizon_label(line.asset_type, line.horizon_days)
         if line.is_final:
             label = f"Resmi sonuç ({label})"
+        else:
+            label = f"{label} · ara ölçüm, resmi sonuç değil"
         blocks.append(f"{name} | {label}")
         if line.exit_reason != "horizon" or line.is_final:
             when_text = "" if line.exit_date is None else f", {line.exit_date.strftime('%d.%m.%Y')}"
@@ -438,9 +439,24 @@ def build_outcome_message(
                 extra.append(f"Mevduat: {fmt_pct(line.deposit_return_pct)}")
             if extra:
                 blocks.append(" | ".join(extra))
-        blocks.append(f"Sonuç: {verdict}")
+        blocks.append(_verdict_line(line))
         blocks.append("")
     return "\n".join(blocks).rstrip() + _error_block(errors)
+
+
+def _verdict_line(line: OutcomeLine) -> str:
+    """Resmi sonuçta bugünkü hüküm; ara ölçümde yalnız şu anki durum (hesap değişmez)."""
+    if line.is_final:
+        return f"Sonuç: {'Başarılı' if line.is_success else 'Başarısız'}"
+    if line.benchmark_return_pct is None:
+        text = "Şu an kıyas yok"
+    elif line.return_pct > line.benchmark_return_pct:
+        text = "Şu an kıyasın üstünde"
+    else:
+        text = "Şu an kıyasın altında"
+    if line.return_pct < 0:
+        text += "; net getiri sıfırın altında"
+    return text
 
 
 def _signed_try(amount: Decimal) -> str:
