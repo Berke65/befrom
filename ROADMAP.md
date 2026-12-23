@@ -549,8 +549,29 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
         veritabanı adresi verilmez, sonuç artifact olarak iner.
       * Dilim sırası (23.12'de değişti): F3-a veri yoklaması ✅ → F3-c gün
         seçimini saf fonksiyona ayırma (canlı davranış aynı; sonuç üretmediği
-        için ön kaydı bozmaz) → F3-b BACKTEST.md (ön kayıt, veri yoklamasından
-        sonra) → F3-d motor → F3-e rapor + workflow → F3-f koşu ve yorum.
+        için ön kaydı bozmaz) ✅ → F3-b BACKTEST.md (ön kayıt, veri yoklamasından
+        sonra) ✅ → F3-d motor → F3-e rapor + workflow → F3-f koşu ve yorum.
+      * F3-b ✅ tamamlandı (23.12, bu commit; test/f3-b dalı, main'e
+        alınmadı): docs/BACKTEST.md ön kayıt, sonuç görülmeden sabitlendi;
+        koşudan sonra değişiklik yalnız belgenin "Değişiklik kaydı"na tarih ve
+        sebeple. Dönem (karar günü): hisse hüküm 2021-01-01..2026-11-20, bilgi
+        2012-01-01..2020-12-31; kripto hüküm 2022-03-01..2026-11-20; gümüş
+        yalnız bilgi 2012-01-01..2026-11-20. Mum penceresi canlıdaki gibi D'ye
+        kadar son 2 yıl. Ana ölçüt: sinyal net − aynı gün eşleşen 1000
+        rastgele seçimin ortalaması (tohum befrom-f3-20261223-{i}); ikinci
+        ölçüt net − net mevduat. Güven aralığı %95, haftalık ve aylık küme,
+        10.000 tekrar (default_rng(20261224)), geniş olanla hüküm. Hüküm:
+        yetersiz (< 50) → açıkça kötü (rastgele ya da mevduat üst sınırı < 0)
+        → başarılı (ikisinin de alt sınırı > 0 ve ≥10 sonuçlu yılların
+        yarısından fazlasında pozitif) → kararsız. Mevduatı hesaplanabilen
+        < 50 ise "başarılı" verilemez; testin mevduat çekimi bütün dönemi
+        kapsar (canlıdaki 2024 sınırı değil). Duyarlılık: stopaj %0; hissede
+        günlük kapanış değişimi %10,5'i aşan pozisyonlar çıkarılınca;
+        hükmü değiştiren olursa "kararsız". Yoklama (23.12, koşu #1, commit
+        3af714c, manifest.json ile teyit edilecek) belgede; bulgu: XU100 2020
+        bölünmesi kırılma olarak görünmüyor (en büyük günlük oran 0,9640,
+        2020-07-28), "27.07.2020'yi kesen pozisyonda endeks kıyası yok" kuralı
+        düştü. Doğrulanacak: BIST ±%10 fiyat sınırının yürürlük tarihi.
       * F3-c iki commit: (1) yalnız test, tests/test_scan_freeze.py bugünkü
         seçim zincirini eski koddan alınmış sabit değerlerle dondurur (saat
         time_machine olmadan: runner.datetime ve src.data.candles.datetime
