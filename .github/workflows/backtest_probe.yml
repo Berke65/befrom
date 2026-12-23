@@ -1,0 +1,41 @@
+name: Geriye dönük test - veri yoklaması (F3-a)
+
+# Yalnız elle. Getiri, sinyal ya da puan hesaplamaz; veri varlığı ve kalitesi.
+# Veritabanı adresi VERİLMEZ: canlı veritabanına bağlanamaz, hiçbir tabloya yazamaz.
+# Tahmini süre: kurulum ~1-2 dk + Yahoo 103 sembol (tam geçmiş, tek tek) ~3-6 dk
+# + Binance 10 parite ~1 dk + EVDS ~10 sn ≈ 6-10 dk. Üst sınır 30 dk.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Bağımlılıklar
+        run: pip install -r requirements.txt
+
+      - name: Veri yoklaması
+        env:
+          EVDS_API_KEY: ${{ secrets.EVDS_API_KEY }}
+        run: python -m src.backtest.probe --out probe_out
+
+      - name: Sonuç dosyaları
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: backtest-probe
+          path: probe_out/
+          if-no-files-found: warn
+          retention-days: 30

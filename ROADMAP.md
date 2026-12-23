@@ -462,7 +462,7 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       yalnız uyarı, gümüş sinyali engellenmez; hafta sonu/tatilde en son
       yayınlanmış TCMB günüyle karşılaştırılır, gün farkı 3'ten büyükse
       karşılaştırma yapılmaz ve loglanır; uyarıda iki tarih de yazılır.
-      f ✅ tamamlandı (23.12, bu commit; push edilmedi), dar kapsam:
+      f ✅ tamamlandı (23.12, 21170c8; push edilmedi), dar kapsam:
       * Yalnız BIST taramasında, son kapanmış Yahoo USDTRY mumu ile TCMB
         döviz alış (aday seri TP.DK.USD.A.YTL) karşılaştırılır. Fiyatın tek
         kaynağı Yahoo kalır: TCMB değeri price_history'ye yazılmaz; puan,
@@ -512,6 +512,51 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       rastgele portföy ve net mevduat karşısında açıkça kötü olup olmadığını
       aylarca beklemeden görmek. Sonuçlar iyimser okunur, kesin kanıt
       sayılmaz (aşırı uyum, hayatta kalma yanlılığı, gerçek dışı dolum).
+      Kararlar (23.12, plan onaylı; F3-b'de docs/BACKTEST.md'ye girer):
+      * Tek kod: backtesting.py / vectorbt kullanılmaz; canlıdaki puanlama,
+        filtreler, bütçe ve measure.py aynen çağrılır. Parametre arama yok.
+      * İleriye bakma yok: D kararı yalnız D ve öncesi mumlarla, giriş ertesi
+        açılış; kanıt testi: gelecek mumlar değişince geçmiş kararlar aynı.
+      * Kıyas: aynı gün/sınıftan en az 1000 rastgele seçim (sabit tohum,
+        rank_symbols), aynı komisyon ve stop; ayrıca BIST 100 / BTC / Dolar
+        ve net mevduat. Ana ölçüt rastgele kıyas (hayatta kalma yanlılığı iki
+        tarafa da yansır).
+      * Güven aralığı: tarihe göre kümeli bootstrap; haftalık ve aylık küme
+        birlikte hesaplanır, hüküm HER ZAMAN daha geniş olanla verilir.
+      * Yıl kararlılığı: yalnız en az 10 resmi sonucu olan yıllar sayılır.
+      * Bütçe: geçmiş düzeltilmiş fiyatlar bugünkünden çok düşük; 13.000 TL
+        ile lot hesabı gerçekçi değil. Ölçüm yüzde getiriyle yapılır; bütçe ya
+        da lot yüzünden düşen sinyal sayısı ayrıca raporlanır.
+      * Hüküm bütün dönemle verilir; 2026 öncesi/sonrası ayrımı yalnız bilgi
+        amaçlı. Gümüş için hüküm verilmez (tek varlık, rastgele havuz yok).
+      * Hüküm sınıfları (eşikler F3-b'de onaylanır): açıkça kötü / başarılı /
+        kararsız / yetersiz (sınıfta < 50 resmi sonuç). Kural bazında başarı
+        gösterilmez.
+      * Evren = canlı taramanın taradığı varlıklar: data/assets.csv'de aktif
+        ve kıyas olmayanlar. 100 hisse (assets.csv:2-101) + gram gümüş
+        (assets.csv:102) = canlı BIST taramasının 101'i (runner._scan:
+        list_active(...) if not is_benchmark) + 10 kripto (assets.csv:108-117).
+        Plandaki "106" yanlıştı: kripto dışı bütün satırları saymıştı; aradaki
+        5 satır pasif/kıyas: XU100, USDTRY, SI=F, GC=F, XAU_GRAM
+        (assets.csv:103-107, aktif=0). Endeks, kur ve pasif varlıklar evrene
+        girmez; XU100, USDTRY=X, SI=F yalnız kıyas/hesap girdisi.
+      * Canlıyı etkilemez: src/backtest/, yalnız elle çalışan workflow'lar,
+        veritabanı adresi verilmez, sonuç artifact olarak iner.
+      * Dilimler: F3-a veri yoklaması → F3-b BACKTEST.md (ön kayıt) → F3-c gün
+        seçimini saf fonksiyona ayırma (canlı davranış aynı) → F3-d motor →
+        F3-e rapor + workflow → F3-f koşu ve yorum.
+      * F3-a ✅ tamamlandı (23.12, bu commit; push edilmedi): "Geriye dönük
+        test - veri yoklaması (F3-a)" workflow'u (backtest_probe.yml, yalnız
+        elle, 30 dk sınır, tahmini 6-10 dk, yalnız EVDS_API_KEY). Getiri,
+        sinyal, puan hesaplamaz. Varlık başına ilk/son mum, mum sayısı, eksik
+        gün (hisse: TR seans, kripto: takvim, SI=F/USDTRY: hafta içi), tekrar
+        eden tarih, geçersiz mum, sıfır hacim, sıçrama (canlı sınırlar), 250.
+        mum (ilk karar günü); XU100 27.07.2020 bölünmesi kontrolü; EVDS
+        mevduatının 2000'den kapsamı. Yahoo tam geçmiş (period=max, auto_adjust
+        canlıdaki gibi), Binance data-api en eskiden sayfalı. Alınamayan varlık
+        koşuyu durdurmaz, "alınamadı" yazılır. Çıktı: probe.md, probe.csv,
+        manifest.json (artifact, 30 gün) + koşu sayfasında özet. Sonuç dönem
+        kararı için okunacak (F3-b).
 - [ ] Tüm sinyallerin sonuçlarıyla kural ağırlıkları (kullanıcı kararları
       etkilemez), 50-100 sonuç olmadan değişmez (gerekçe: Temel kurallar)
 - [ ] Sonra: kullanıcı tercihlerinden öğrenme

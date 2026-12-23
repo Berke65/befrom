@@ -26,6 +26,7 @@ REQUIRED = {
     ),
     "python -m src.notify.ci_alert": ("TELEGRAM_TOKEN", "TELEGRAM_CHAT_ID"),
     "python -m src.data.evds_sync": ("DATABASE_URL", "EVDS_API_KEY"),
+    "python -m src.backtest.probe": ("EVDS_API_KEY",),
 }
 
 # Kodun bu adları gerçekten okuduğunu kaynak metninden doğrular.
@@ -91,3 +92,13 @@ def test_scan_alert_maps_every_scan_ping_including_report() -> None:
     for label, env in steps:
         for name in SCAN_PINGS:
             assert env.get(name, "").strip() == f"${{{{ secrets.{name} }}}}", f"{label}: {name}"
+
+
+def test_backtest_probe_never_gets_the_database_and_has_a_30_minute_cap() -> None:
+    """F3-a: canlı veritabanına bağlanamaz; repo private, Actions dakikası sınırlı."""
+    path = WORKFLOWS / "backtest_probe.yml"
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert "DATABASE_URL" not in path.read_text(encoding="utf-8")
+    assert set(data[True]) == {"workflow_dispatch"}  # yalnız elle (yaml 'on' → True)
+    for job in data["jobs"].values():
+        assert job["timeout-minutes"] <= 30
