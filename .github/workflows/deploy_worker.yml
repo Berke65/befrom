@@ -1,13 +1,11 @@
 name: Worker
 
+# main'e HER push'ta koşar (dosya filtresi yok): 23.12'de yalnız tests/ değiştiren
+# düzeltme deploy'u tetiklemedi, migration elle uygulanana kadar bekledi.
 on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths:
-      - "worker/**"
-      - "alembic/**"
-      - ".github/workflows/deploy_worker.yml"
 
 concurrency:
   group: befrom-worker-deploy
@@ -15,15 +13,41 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
+  # Bu commit test/** dalında tam test edildiyse verify atlanır (src/ci/gate.py).
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tested: ${{ steps.check.outputs.tested }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Bu commit dalda test edildi mi
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: python3 -m src.ci.gate
+
   verify:
+    needs: gate
+    if: needs.gate.outputs.tested != 'true'
     uses: ./.github/workflows/ci.yml
     with:
       sha: ${{ github.sha }}
 
+  # Yalnız iki durumda: (a) kapı başarılı ve "zaten test edildi", (b) verify başarılı.
+  # verify başka nedenle atlanır, düşer ya da iptal edilirse deploy başlamaz.
   deploy:
-    needs: verify
+    needs: [gate, verify]
+    if: >-
+      ${{ !cancelled() && ((needs.gate.result == 'success' && needs.gate.outputs.tested == 'true' && needs.verify.result == 'skipped') || (needs.gate.result == 'success' && needs.verify.result == 'success')) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

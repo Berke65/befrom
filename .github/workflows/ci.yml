@@ -1,8 +1,12 @@
 name: Test
 
+# Önce dalda test: yalnız test/** dallarına push'ta koşar. main'deki test
+# deploy_worker.yml'nin içinden (verify) yapılır; aynı commit iki kez koşmaz.
+# Bu dosya hiçbir secret kullanmaz (tests/test_workflow_triggers.py).
 on:
   push:
-  pull_request:
+    branches: ["test/**"]
+  workflow_dispatch:
   workflow_call:
     inputs:
       sha:

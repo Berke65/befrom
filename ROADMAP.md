@@ -34,7 +34,8 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
    fiyat tarihi) ✅ → b (takip bloğu) ✅ → e (haftalık karne) ✅ → d (stop
    uyarıları) ✅ → g (temizlik: g1 karar etiketi ✅ → g3 mevduat
    geriye doldurma ✅ → g2 eski view'lar ✅ → g4 karne gönderim kanıtı ✅) → f
-   (USD/TRY çapraz kontrol, dar kapsam) ✅ → fikir: Telegram
+   (USD/TRY çapraz kontrol, dar kapsam) ✅ → push akışı (önce dalda test,
+   bkz. Teknik notlar) ✅ → fikir: Telegram
    "Şimdi yeniden çalıştır" butonu; ~21.12 mum karşılaştırması
 5. Faz 3 geriye dönük test (öne alındı, 2B 2. turdan hemen sonra)
 6. İzleme sürer; 4-8 hafta sonunda gerçek para kararı (Temel kurallar'daki
@@ -410,7 +411,7 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       (fe74fca) sonra Worker ve Python v_missed_signals'ı ve
       v_signal_report.unanswered'ı okumuyor (git grep: fe74fca, bd3c86c,
       b7a8bcf, e15a6fd, 076d591'de 0 eşleşme). g2 ✅ tamamlandı (23.12, 43ea3db;
-      push edilmedi): migration 0012_drop_legacy_views v_missed_signals'ı
+      canlıda, 0012 23.12'de elle uygulandı): migration 0012_drop_legacy_views v_missed_signals'ı
       siler, v_signal_report'u unanswered olmadan yeniden kurar (DROP + CREATE,
       CASCADE yok). downgrade son tanımları kurar: v_missed_signals 0004 MISSED,
       v_signal_report 0009 REPORT_V2. signal_outcomes silinmedi (arşiv). Worker
@@ -418,7 +419,7 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       v_missed_signals çıktı; workerSqlCatalog değişmedi (Karne sorgusu aynı).
 - [x] g1 karar etiketi: takip bloğu ve "takip bitti" satırında süresi dolmuş
       karar "süresi doldu" yazar; bekleyen ya da karar satırı olmayan "karar
-      yok" kalır. g1 ✅ tamamlandı (23.12, a9ba2c3; push edilmedi).
+      yok" kalır. g1 ✅ tamamlandı (23.12, a9ba2c3; canlıda).
 - [x] g3 mevduat geriye doldurma (migration yok): evaluate, deposit_return_pct
       NULL olan kayıtlı sonuçları (bütün ufuklar, resmi dahil) oranlar varsa
       doldurur (fill_deposit: yalnız NULL satır, başka kolon değişmez; bildirim
@@ -430,7 +431,7 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       Düzeltme (23.12): yazım sırasında "canlıda dolu mevduat yok, EVDS hiç
       başarılı olmadı" denmişti; canlıda 23.12 09:02'den beri EVDS çalışıyor
       ve 4/4 satırda mevduat dolu (yukarıda EVDS maddesi). calc_version yine
-      artırılmaz. g3 ✅ tamamlandı (23.12, a34d28a; push edilmedi).
+      artırılmaz. g3 ✅ tamamlandı (23.12, a34d28a; canlıda).
 - [x] g4 karne gönderim kanıtı ve token maskeleme: 21.12 16:49 elle Tarama
       #132 (report) "success" dedi ama karne bulunamadı; o zaman başarılı
       gönderim hiç loglanmıyordu, neden koddan kanıtlanamadı (bilinmiyor).
@@ -452,7 +453,7 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       * Yeniden deneme değişmedi: with_retry her hatayı 3 kez dener (2 sn,
         4 sn); 429/retry_after'a özel davranış yok (bugün de yoktu).
       * Worker yeniden deploy edilmeli (MARK_DISPATCHED_SQL ve dispatch.ts).
-      g4 ✅ tamamlandı (23.12, 3faaed5; push edilmedi).
+      g4 ✅ tamamlandı (23.12, 3faaed5; canlıda).
 - [ ] Fikir (g'den sonra): Telegram'a "Şimdi yeniden çalıştır" butonu.
       Worker workflow_dispatch tetikler, yalnız evaluate modu; günde birkaç
       kez sınırı; zamanlanmış koşu sırasında kilitli; yalnız kapanmış mumu
@@ -462,7 +463,7 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       yalnız uyarı, gümüş sinyali engellenmez; hafta sonu/tatilde en son
       yayınlanmış TCMB günüyle karşılaştırılır, gün farkı 3'ten büyükse
       karşılaştırma yapılmaz ve loglanır; uyarıda iki tarih de yazılır.
-      f ✅ tamamlandı (23.12, 21170c8; push edilmedi), dar kapsam:
+      f ✅ tamamlandı (23.12, 21170c8; canlıda), dar kapsam:
       * Yalnız BIST taramasında, son kapanmış Yahoo USDTRY mumu ile TCMB
         döviz alış (aday seri TP.DK.USD.A.YTL) karşılaştırılır. Fiyatın tek
         kaynağı Yahoo kalır: TCMB değeri price_history'ye yazılmaz; puan,
@@ -550,7 +551,7 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
         seçim zincirini eski koddan alınmış sabit değerlerle dondurur (saat
         time_machine olmadan: runner.datetime ve src.data.candles.datetime
         yamalı); (2) taşıma, test dosyası değişmeden geçer. F3-c ✅ tamamlandı
-        (23.12; commit 1 fe98431, commit 2 bu commit; push edilmedi):
+        (23.12; commit 1 fe98431, commit 2 fa12bf4; canlıda):
         src/jobs/selection.py select_day(DayInputs, SelectionPort) +
         signal_values; random_book.pick_random (saf) + place_random (yazma).
         Canlı _scan RepoPort ile çağırır; okuma ve kalite kaydı aynı anda, aynı
@@ -581,7 +582,7 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
         8. (ek) Rastgele pozisyon stopu yuvarlanmadan saklanıyor (ör.
            36.9032999999999996; ATR float'tan); sinyal stopu 8 haneye
            yuvarlanıyor. Ölçümü etkilemiyor, kayıtta tutarsız.
-      * F3-a ✅ tamamlandı (23.12, 795893c; push edilmedi): "Geriye dönük
+      * F3-a ✅ tamamlandı (23.12, 795893c; canlıda): "Geriye dönük
         test - veri yoklaması (F3-a)" workflow'u (backtest_probe.yml, yalnız
         elle, 30 dk sınır, tahmini 6-10 dk, yalnız EVDS_API_KEY). Getiri,
         sinyal, puan hesaplamaz. Varlık başına ilk/son mum, mum sayısı, eksik
@@ -613,6 +614,40 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
   çalıştır. 401/403'te Worker günde bir Telegram uyarısı atar.
 - Migration'lar geriye uyumlu yazılır (önce ekle, sonra kullan, sonra sil).
   Migration'ı yalnız deploy workflow'u uygular.
+- Push akışı (23.12, bu commit; test/ci-akisi dalında, main'e alınmadı): ÖNCE
+  DALDA TEST, YEŞİLSE MAIN.
+  1. İş test/<dilim> dalına push edilir; ci.yml yalnız test/** dallarında (ve
+     elle / çağrıyla) koşar: Postgres, normal/+30/+400 gün, ruff, vitest, tsc.
+     ci.yml hiçbir secret kullanmaz, veritabanı runner içindeki geçici
+     Postgres. Canlıya dokunan workflow'lar (deploy_worker, scan, backup,
+     backtest_probe, diagnose_sources) dal push'unda koşmaz; zamanlı işler ve
+     Worker tetikleri main'den çalışır (tests/test_workflow_triggers.py).
+     Sınır: GitHub dal push'unda da repo secret'larını workflow'lara açar;
+     güvence "dal koşusu secret kullanmıyor" kuralı ve testi. Secret'ları
+     yalnız main'e açık bir ortama taşımak ücretsiz planda var mı, doğrulanacak.
+  2. Yeşilse main ileri sarılır (merge --ff-only; commit kimliği aynı kalır).
+  3. deploy_worker main'e HER push'ta koşar (dosya filtresi yok): gate
+     (src/ci/gate.py, yalnız GITHUB_TOKEN actions:read) aynı commit için
+     ci.yml'nin tamamı (test + worker işleri, son deneme) başarılıysa verify'ı
+     atlatır; iptal, yarım, başka workflow ya da pull_request koşusu sayılmaz;
+     GitHub'a sorulamazsa tam test koşar. Deploy yalnız (a) gate "zaten test
+     edildi" ya da (b) verify başarılı iken başlar; verify başka nedenle
+     atlanır, düşer ya da iptal edilirse başlamaz. Sonra alembic upgrade head
+     (bekleyen yoksa etkisiz), gölge portföy (sinyal başına upsert), EVDS
+     (ON CONFLICT DO UPDATE, silme yok), Worker yayını, setWebhook (aynı adres
+     ve secret): hepsi tekrar çalıştırılabilir.
+  4. Doğrudan main'e push istisnadır; o durumda verify tam testi koşar.
+  Tahmini kullanım: dilim başına ~7 dk (dal testi ~4, gate ~1, deploy ~2;
+  eskiden ~10), ayda ~30 push ile ~210 dk; zamanlı işler ~480 dk; toplam
+  ~700 dk/ay (ücretsiz 2.000 dk). Kesin rakam Settings → Billing → Usage.
+- Olay (23.12): f, F3-a ve F3-c ile g1-g4 fa12bf4'e kadar main'e push edildi;
+  Test kırmızı (test_views.py:592, g3 dönem kuralından önceki eski beklenti:
+  aynı giriş/çıkışta mevduat korunur). Deploy verify'da durdu, 0012
+  uygulanmadı, Python kodu 0012 beklediği için işler şema kontrolünde atlandı.
+  Düzeltme 3af714c yalnız tests/ değiştirdiği için deploy'un dosya filtresine
+  takıldı, tetiklenmedi; 0012 elle uygulandı. 21.12'de de (#58/#59) ilk kez
+  main'de koşan gerçek Postgres testi kırmızı kaldı. Ders: gerçek Postgres
+  testi önce dalda koşar; deploy her main push'unda koşar (yukarıdaki akış).
 - Worker SQL sorguları CI'da gerçek Postgres'e PREPARE edilerek test edilir;
   aynı parametre farklı tiplerde kullanılmaz, gerekirse açık cast.
 - Alembic head 0012_drop_legacy_views (23.12); Worker EXPECTED_REVISION aynı
