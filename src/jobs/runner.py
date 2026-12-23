@@ -8,15 +8,10 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
-from src.analysis.indicators import compute_indicators, frame_ready
-from src.analysis.scoring import cooldown_since, is_actionable, score_latest
 from src.config import (
     ASSET_TYPES,
-    COOLDOWN_DAYS,
     DEPOSIT_WITHHOLDING,
-    MAX_SIGNAL_COUNT,
     MEASURE_VERSION,
-    MIN_HISTORY_BARS,
     TIMEZONE,
     Settings,
     get_settings,
@@ -42,6 +37,7 @@ from src.evaluation.outcomes import horizons_for
 from src.evaluation.reminders import follow_pending_decisions
 from src.evaluation.scale import detect_change, factor_text
 from src.jobs.calendar import parse_slot
+from src.jobs.selection import DayInputs, select_day, signal_values
 from src.jobs.slots import is_final_attempt
 from src.logging_setup import setup_logging
 from src.notify.healthchecks import ping_mode
@@ -73,15 +69,9 @@ from src.notify.telegram import (
 from src.notify.tracking import build_closed_message, build_tracking_block
 from src.portfolio.budget import (
     Allocation,
-    BudgetCandidate,
-    allocate,
-    applied_stop,
-    available_budget,
     budget_notice,
-    concentrated_symbols,
-    max_ratio_for,
 )
-from src.portfolio.random_book import Eligible, place_random
+from src.portfolio.random_book import place_random
 from src.portfolio.shadow import signal_candles, sync_random, sync_shadow
 from src.validation.fx_check import (
     FX_ISSUE_TYPE,
@@ -132,15 +122,6 @@ def _price(value: Decimal) -> Decimal:
 
 def _pct(value: Decimal) -> Decimal:
     return value.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
-
-
-def _bar_date(value: object) -> date:
-    if isinstance(value, datetime):
-        return value.date()
-    if isinstance(value, date):
-        return value
-    text = str(value)[:10]
-    return date.fromisoformat(text)
 
 
 def _dedupe(assets: list[Asset]) -> list[Asset]:
@@ -282,119 +263,38 @@ def _scan(
         logger.info("BIST verisi geride, slot bekliyor")
         return stats
 
-    since = cooldown_since(today)
-    weights_cache: dict[str, dict[str, Decimal]] = {}
-    candidates: list[BudgetCandidate] = []
-    eligible: list[Eligible] = []
     created: list[tuple[str, date]] = []
-    scored: dict[str, tuple[Asset, object, date]] = {}
-    failed_symbols = {item.get("symbol") for item in stats.errors}
-
-    for asset in trade_assets:
-        stats.scanned += 1
-        if asset.symbol in failed_symbols:
-            continue
-        asset_type = asset_type_value(asset.asset_type)
-        try:
-            candles = closed_candles(repo.get_prices(asset.id), asset_type=asset_type)
-            if len(candles) < MIN_HISTORY_BARS:
-                stats.skipped_short.append(asset.symbol)
-                logger.warning(
-                    "%s atlandı: %s gün veri var, en az %s gerekli",
-                    asset.symbol,
-                    len(candles),
-                    MIN_HISTORY_BARS,
-                )
-                continue
-            issues = list(fetched_issues.get(asset.symbol, []))
-            issues.extend(inspect_candles(candles, asset_type=asset_type, now=now))
-            blocked = repo.is_signal_blocked(asset.id, today)
-            if issues or blocked:
-                _remember_issues(repo, stats, asset, issues, today)
-                continue
-            frame = compute_indicators(candles)
-            if not frame.attrs.get("volume_known", True):
-                logger.info("%s hacim verisi yok, volume_spike atlandı", asset.symbol)
-            if not frame_ready(frame):
-                stats.skipped_short.append(asset.symbol)
-                logger.warning("%s atlandı: göstergeler hazır değil", asset.symbol)
-                continue
-            last = frame.iloc[-1]
-            price = Decimal(str(last["close"]))
-            atr = Decimal(str(last["atr"]))
-            bar_day = _bar_date(last["date"])
-            if price > 0 and atr.is_finite() and atr >= 0:
-                eligible.append(
-                    Eligible(
-                        symbol=asset.symbol,
-                        asset_id=asset.id,
-                        asset_type=asset_type,
-                        signal_date=bar_day,
-                        price=price,
-                        atr=atr,
-                        source=candles[-1].source,
-                    )
-                )
-            if asset_type not in weights_cache:
-                weights_cache[asset_type] = repo.get_weights(asset_type)
-            result = score_latest(frame, weights_cache[asset_type])
-            if not is_actionable(result.total):
-                logger.info("%s puan %s, eşik altında", asset.symbol, result.total)
-                continue
-            if repo.has_recent_signal(asset.id, since):
-                logger.info("%s atlandı: son %s günde sinyal var", asset.symbol, COOLDOWN_DAYS)
-                continue
-            candidates.append(
-                BudgetCandidate(
-                    symbol=asset.symbol,
-                    asset_type=asset_type,
-                    score=result.total,
-                    price=price,
-                    atr=atr,
-                )
-            )
-            scored[asset.symbol] = (
-                asset,
-                result,
-                bar_day,
-                candles[-1].source,
-            )
-        except Exception as exc:
-            logger.exception("%s puanlanamadı", asset.symbol)
-            stats.errors.append({"symbol": asset.symbol, "stage": "puan", "message": redact(str(exc))[:500]})
+    selection = select_day(
+        DayInputs(
+            assets=trade_assets,
+            now=now,
+            today=today,
+            budget=settings.budget_try,
+            fetched_issues=fetched_issues,
+            failed_symbols={item.get("symbol") for item in stats.errors},
+        ),
+        _RepoPort(repo, stats),
+    )
+    stats.scanned += selection.scanned
+    stats.skipped_short.extend(selection.skipped_short)
+    stats.errors.extend(selection.errors)
+    eligible = selection.eligible
+    holdings = selection.holdings
 
     lines: list[SignalLine] = []
     unsaved: list[str] = []
-    holdings = repo.position_values()
-    blocked = concentrated_symbols(holdings)
-    ranked = sorted(
-        (item for item in candidates if item.symbol not in blocked),
-        key=lambda item: (-item.score, item.symbol),
-    )[:MAX_SIGNAL_COUNT]
-    funded: list[Allocation] = []
-    for asset_type in sorted({item.asset_type for item in ranked}):
-        group = [item for item in ranked if item.asset_type == asset_type]
-        class_budget = available_budget(settings.budget_try, asset_type, holdings)
-        funded.extend(
-            allocate(
-                group,
-                class_budget,
-                max_count=len(group),
-                max_ratio=max_ratio_for(settings.budget_try, class_budget),
-            )
-        )
-    for item in funded:
+    for item, packed in selection.funded:
         if item.quantity <= 0 or item.spent_try <= 0:
             logger.info("%s için tam adet çıkmadı, sinyal yazılmadı", item.symbol)
             continue
-        saved, error = _save_signal(repo, item, scored[item.symbol])
+        saved, error = _save_signal(repo, item, packed)
         if error is not None:
             stats.errors.append(error)
             unsaved.append(display_name(item.symbol, item.asset_type))
             continue
         if saved is None:
             continue
-        created.append((item.asset_type, scored[item.symbol][2]))
+        created.append((item.asset_type, packed[2]))
         stats.created += 1
         stats.created_signal_ids.append(saved.signal_id)
         lines.append(saved)
@@ -477,22 +377,41 @@ def _remember_issues(
     logger.info("%s sinyal dışı: %s", asset.symbol, message)
 
 
-def _snapshot_price(result: object) -> Decimal:
-    """Kayıt fiyatı, bütçe nesnesinde değil gösterge anlık görüntüsündedir."""
-    snapshot = result.snapshot
-    if "close" not in snapshot:
-        raise KeyError("Gösterge anlık görüntüsünde close yok")
-    return Decimal(str(snapshot["close"]))
+class _RepoPort:
+    """Canlı tarama için SelectionPort: okumalar repository'den, kalite kaydı
+    _remember_issues ile (uyarı stats.warnings'e). closed_candles burada now
+    almadan çağrılır: bugünkü davranış (bkz. ROADMAP, bilinen tuhaflık 1)."""
+
+    def __init__(self, repo: Repository, stats: ScanStats) -> None:
+        self.repo = repo
+        self.stats = stats
+
+    def candles(self, asset: Asset, asset_type: str) -> list:
+        return closed_candles(self.repo.get_prices(asset.id), asset_type=asset_type)
+
+    def is_blocked(self, asset_id: int, today: date) -> bool:
+        return self.repo.is_signal_blocked(asset_id, today)
+
+    def remember_issues(self, asset: Asset, issues: list[QualityIssue], today: date) -> None:
+        _remember_issues(self.repo, self.stats, asset, issues, today)
+
+    def weights(self, asset_type: str) -> dict[str, Decimal]:
+        return self.repo.get_weights(asset_type)
+
+    def has_recent_signal(self, asset_id: int, since: date) -> bool:
+        return self.repo.has_recent_signal(asset_id, since)
+
+    def holdings(self) -> list:
+        return self.repo.position_values()
 
 
 def _save_signal(
     repo: Repository, item: Allocation, packed: tuple
 ) -> tuple[SignalLine | None, dict | None]:
-    asset, result, signal_date, source = packed
+    asset, result, signal_date, _source = packed
     rules = [hit.rule for hit in result.hits]
     try:
-        price = _snapshot_price(result)
-        stop, low_confidence = applied_stop(price, item.stop_price, source)
+        price, stop, low_confidence = signal_values(item, packed)
         with repo.session.begin_nested():
             signal_id = repo.create_signal(
                 asset_id=asset.id,

@@ -549,8 +549,38 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       * F3-c iki commit: (1) yalnız test, tests/test_scan_freeze.py bugünkü
         seçim zincirini eski koddan alınmış sabit değerlerle dondurur (saat
         time_machine olmadan: runner.datetime ve src.data.candles.datetime
-        yamalı); (2) taşıma, test dosyası değişmeden geçer. Commit 1 bu commit
-        (push edilmedi).
+        yamalı); (2) taşıma, test dosyası değişmeden geçer. F3-c ✅ tamamlandı
+        (23.12; commit 1 fe98431, commit 2 bu commit; push edilmedi):
+        src/jobs/selection.py select_day(DayInputs, SelectionPort) +
+        signal_values; random_book.pick_random (saf) + place_random (yazma).
+        Canlı _scan RepoPort ile çağırır; okuma ve kalite kaydı aynı anda, aynı
+        sırada; logger adı src.jobs.runner korundu. Mutasyon kanıtı: sıralama
+        ve 10 gün kuralı bozulunca donduran testler kırmızı. Eşit puanda
+        sembol sırası yalnız ilk 5 sınırında görünür (allocate sınıf içinde
+        yeniden sıralar); test_scan_freeze bunu kapsamıyordu, ayrı
+        tests/test_scan_tie_boundary.py eklendi (eski kodla doğrulandı).
+      * Bilinen, ayrı karar bekliyor (F3-c'de bulundu, DÜZELTİLMEDİ):
+        1. ÖNCELİKLİ: veri kalitesi kaydı (_remember_issues →
+           add_quality_issue) varlık try bloğunda ama savepoint'siz. Postgres'te
+           tek yazma hatası transaction'ı bozar; sonraki bütün varlıklar "puan"
+           hatasıyla düşer, tarama tümden bozulabilir. Bellek testleri gösteremez.
+        2. Zincirin fiyat okuması (RepoPort.candles) closed_candles'a taramanın
+           now'unu vermiyor, gerçek saati okuyor; _store_prices now veriyor. Tarama
+           18:10 TR ya da 00:00 UTC'yi geçerken iki saat farklı mum kesebilir.
+        3. Rastgele havuzu: varlık puanlanmadan önce havuza giriyor; puanlama
+           hata verirse yine rastgele havuzunda kalıyor.
+        4. Fiyatı gelmeyen varlık da "taranan" sayılıyor.
+        5. scored tür açıklaması 3'lü, kayıt 4'lü (etkisiz; selection.py'de
+           tuple olarak taşındı).
+        6. İlk 5 kesimi bütçeden önce: ilk 5'ten birine tam adet çıkmazsa 6.
+           sıradaki yerine geçmiyor, o gün daha az sinyal çıkıyor (geriye dönük
+           testte DaySelection.dropped ile sayılır).
+        7. (ek) _store_prices'ın ölçek kontrolü (_note_scale_change) ve BIST
+           gecikme kontrolündeki (_stocks_are_behind) fiyat okuması varlık
+           bazında yalıtılmamış: tek varlığın okuma hatası bütün taramayı düşürür.
+        8. (ek) Rastgele pozisyon stopu yuvarlanmadan saklanıyor (ör.
+           36.9032999999999996; ATR float'tan); sinyal stopu 8 haneye
+           yuvarlanıyor. Ölçümü etkilemiyor, kayıtta tutarsız.
       * F3-a ✅ tamamlandı (23.12, 795893c; push edilmedi): "Geriye dönük
         test - veri yoklaması (F3-a)" workflow'u (backtest_probe.yml, yalnız
         elle, 30 dk sınır, tahmini 6-10 dk, yalnız EVDS_API_KEY). Getiri,
