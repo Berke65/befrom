@@ -542,10 +542,16 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
         girmez; XU100, USDTRY=X, SI=F yalnız kıyas/hesap girdisi.
       * Canlıyı etkilemez: src/backtest/, yalnız elle çalışan workflow'lar,
         veritabanı adresi verilmez, sonuç artifact olarak iner.
-      * Dilimler: F3-a veri yoklaması → F3-b BACKTEST.md (ön kayıt) → F3-c gün
-        seçimini saf fonksiyona ayırma (canlı davranış aynı) → F3-d motor →
-        F3-e rapor + workflow → F3-f koşu ve yorum.
-      * F3-a ✅ tamamlandı (23.12, bu commit; push edilmedi): "Geriye dönük
+      * Dilim sırası (23.12'de değişti): F3-a veri yoklaması ✅ → F3-c gün
+        seçimini saf fonksiyona ayırma (canlı davranış aynı; sonuç üretmediği
+        için ön kaydı bozmaz) → F3-b BACKTEST.md (ön kayıt, veri yoklamasından
+        sonra) → F3-d motor → F3-e rapor + workflow → F3-f koşu ve yorum.
+      * F3-c iki commit: (1) yalnız test, tests/test_scan_freeze.py bugünkü
+        seçim zincirini eski koddan alınmış sabit değerlerle dondurur (saat
+        time_machine olmadan: runner.datetime ve src.data.candles.datetime
+        yamalı); (2) taşıma, test dosyası değişmeden geçer. Commit 1 bu commit
+        (push edilmedi).
+      * F3-a ✅ tamamlandı (23.12, 795893c; push edilmedi): "Geriye dönük
         test - veri yoklaması (F3-a)" workflow'u (backtest_probe.yml, yalnız
         elle, 30 dk sınır, tahmini 6-10 dk, yalnız EVDS_API_KEY). Getiri,
         sinyal, puan hesaplamaz. Varlık başına ilk/son mum, mum sayısı, eksik
