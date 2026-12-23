@@ -25,17 +25,16 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
   düzeltmesi + temettü nakit girişi) çözülmüş olmalı. (c diliminde bulundu,
   21.12.)
 
-## Sıradaki adımlar (21.12.2026 itibarıyla)
+## Sıradaki adımlar (23.12.2026 itibarıyla)
 1. Faz 2A düzeltmesi (3 dilim) ve uçtan uca Telegram testi: tamamlandı (15.12)
-2. Faz 2B 1. tur düzeltmeleri: tamamlandı, yalnız EVDS kaldı: anahtar gidiyor ama
-   GitHub runner'dan bağlantı kurulamıyor (20.12); "Kaynak tanı" elle çalıştırılacak
-   (bkz. 1. tur düzeltmeleri, EVDS)
+2. Faz 2B 1. tur düzeltmeleri: tamamlandı (EVDS 23.12'de canlıda çalışıyor;
+   bkz. 1. tur düzeltmeleri, EVDS)
 3. Faz 2C yedekleme: tamamlandı (15.12)
 4. Faz 2B 2. tur, dilim sırası: a1 ✅ → a2 ✅ → fiyat ölçeği ✅ → c (Portföyüm
    fiyat tarihi) ✅ → b (takip bloğu) ✅ → e (haftalık karne) ✅ → d (stop
-   uyarıları) ✅ → f (USD/TRY çapraz kontrol; TCMB erişim teşhisini bekliyor, bu
-   yüzden 21.12'de d'nin arkasına alındı) → g (temizlik: g1 karar etiketi ✅ →
-   g3 mevduat geriye doldurma ✅ → g2 eski view'lar ✅) → fikir: Telegram
+   uyarıları) ✅ → g (temizlik: g1 karar etiketi ✅ → g3 mevduat
+   geriye doldurma ✅ → g2 eski view'lar ✅ → g4 karne gönderim kanıtı ✅) → f
+   (USD/TRY çapraz kontrol; EVDS engeli kalktı, 23.12) → fikir: Telegram
    "Şimdi yeniden çalıştır" butonu; ~21.12 mum karşılaştırması
 5. Faz 3 geriye dönük test (öne alındı, 2B 2. turdan hemen sonra)
 6. İzleme sürer; 4-8 hafta sonunda gerçek para kararı (Temel kurallar'daki
@@ -121,7 +120,7 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 ### 1. tur düzeltmeleri (2. turdan önce)
 - [x] Gümüş eşiği: boşlukta sınır = max(%8, std × √gün); şu an %8'in
       altına düşebiliyor (27.11.2026'da %4,96) + test (a9b7464)
-- [ ] EVDS teşhisi: loga HTTP durum kodu, seri adı, frekans, satır sayısı
+- [x] EVDS teşhisi: loga HTTP durum kodu, seri adı, frekans, satır sayısı
       (anahtar asla loglanmaz); "veri_yok" nedenini bul ve düzelt. Teşhis
       logu eklendi (a9b7464); neden loglardan okunacak. Neden bulundu
       (15.12): EVDS_API_KEY GitHub secret'ı hiç tanımlanmamıştı, log
@@ -159,6 +158,13 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
         Telegram komutu veya yerelden çalışan bir betikle oran yazılır.
         Hepsinde ölçüm tanımı değişmez; veri yokken deposit_return_pct
         NULL kalır.
+      * ÇÖZÜLDÜ (23.12): kalıcı engel yok, EVDS canlıda çalışıyor. 23.12 09:02
+        koşusunda durum=200, 154 gözlem geldi; signal_results'taki 4 satırın
+        4'ünde mevduat dolu. Anahtarsız deneme GitHub'dan evds3'e 0,83 sn'de
+        403 aldı. Önceki zaman aşımları aralıklıymış (15 sn timeout + 1
+        yeniden deneme yeterli). Yukarıdaki seçenekler (Worker, VPS, elle
+        giriş) gerekmedi; f'nin engeli kalktı. Hesap sürümü (calc_version)
+        artırılmadı: mevduat aynı formülle hesaplanıyor, yalnız veri geldi.
 - [x] AHGAZ gölge girişi: Kod doğru: giriş sonraki mumun açılışı (a9b7464
       testi). Yahoo'da 04.12 açılışı 46,24 ve 03.12 kapanışına eşit (04.12
       low da 46,24); veri tesadüfü. ALARK/BRSAN girişleri açılışla doldu
@@ -402,8 +408,8 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       sütun sonraki dilimde silinir; migration ve Worker aynı commit. a2'den
       (fe74fca) sonra Worker ve Python v_missed_signals'ı ve
       v_signal_report.unanswered'ı okumuyor (git grep: fe74fca, bd3c86c,
-      b7a8bcf, e15a6fd, 076d591'de 0 eşleşme). g2 ✅ tamamlandı (23.12, bu
-      commit; push edilmedi): migration 0012_drop_legacy_views v_missed_signals'ı
+      b7a8bcf, e15a6fd, 076d591'de 0 eşleşme). g2 ✅ tamamlandı (23.12, 43ea3db;
+      push edilmedi): migration 0012_drop_legacy_views v_missed_signals'ı
       siler, v_signal_report'u unanswered olmadan yeniden kurar (DROP + CREATE,
       CASCADE yok). downgrade son tanımları kurar: v_missed_signals 0004 MISSED,
       v_signal_report 0009 REPORT_V2. signal_outcomes silinmedi (arşiv). Worker
@@ -419,10 +425,33 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       doldurma: N sonuç"). Dönem kuralı: save_result yeni mevduat NULL iken eski
       değeri yalnız giriş ve çıkış tarihi aynıysa korur; dönem değiştiyse yeni
       değer (NULL dahil) yazılır. Yaş sınırı 21 gün (aşağıda Teknik notlar).
-      Hesap sürümü artırılmadı: canlıda dolu mevduat yok (EVDS hiç başarılı
-      olmadı); push öncesi kontrol: SELECT count(*) FROM signal_results WHERE
-      deposit_return_pct IS NOT NULL → 0. g3 ✅ tamamlandı (23.12, a34d28a;
-      push edilmedi).
+      Hesap sürümü artırılmadı (formül aynı, yalnız veri/kapsama kuralı).
+      Düzeltme (23.12): yazım sırasında "canlıda dolu mevduat yok, EVDS hiç
+      başarılı olmadı" denmişti; canlıda 23.12 09:02'den beri EVDS çalışıyor
+      ve 4/4 satırda mevduat dolu (yukarıda EVDS maddesi). calc_version yine
+      artırılmaz. g3 ✅ tamamlandı (23.12, a34d28a; push edilmedi).
+- [x] g4 karne gönderim kanıtı ve token maskeleme: 21.12 16:49 elle Tarama
+      #132 (report) "success" dedi ama karne bulunamadı; o zaman başarılı
+      gönderim hiç loglanmıyordu, neden koddan kanıtlanamadı (bilinmiyor).
+      * Her gönderim loglanır: "Telegram gönderildi: <etiket>, N parça,
+        message_id=[...]"; boş mesaj "atlandı" diye loglanır. Token ve chat
+        id loglanmaz.
+      * report: karne gönderilen listede yoksa ya da Telegram hata verirse
+        koşu failed, slot failed, healthchecks'e fail (başarı pingi gitmez);
+        slot "done" ancak karne gittikten sonra yazılır. Gönderim sürerken
+        slot running kalır: Python claim_slot running'i almaz, Worker
+        MARK_DISPATCHED_SQL done'ı ve 30 dk içinde güncellenmiş running'i
+        ezmez (eskiden 30 dk sonra running'i ezebiliyordu). Bilerek atlama
+        (şema güncel değil, slot zaten alınmış) sebebiyle loglanır.
+      * BULGU: requests hata metinleri /bot<TOKEN>/ adresini içeriyordu ve
+        loga ve run_logs.errors'a gidebiliyordu. Artık Telegram hataları
+        TelegramError'a çevrilir (zincir kesik, from None), log biçimleyicisi
+        (traceback dahil), retry uyarısı ve errors kaydı redact() ile
+        maskeler; healthchecks ping adresleri de (hc-ping.com/<uuid>).
+      * Yeniden deneme değişmedi: with_retry her hatayı 3 kez dener (2 sn,
+        4 sn); 429/retry_after'a özel davranış yok (bugün de yoktu).
+      * Worker yeniden deploy edilmeli (MARK_DISPATCHED_SQL ve dispatch.ts).
+      g4 ✅ tamamlandı (23.12, bu commit; push edilmedi).
 - [ ] Fikir (g'den sonra): Telegram'a "Şimdi yeniden çalıştır" butonu.
       Worker workflow_dispatch tetikler, yalnız evaluate modu; günde birkaç
       kez sınırı; zamanlanmış koşu sırasında kilitli; yalnız kapanmış mumu

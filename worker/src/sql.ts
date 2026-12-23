@@ -30,12 +30,23 @@ FROM run_slots
 WHERE slot_key = $1::text
 `;
 
+/**
+ * Satır dönerse tetiklenir. Bitmiş ("done") slot ve son 30 dakikada alınmış
+ * ("running", Python claim_slot updated_at'i yazar) slot ezilmez: süren koşu
+ * varken ikinci koşu başlamaz. 30 dakikadan eski "running" düşmüş sayılır.
+ * updated_at NOT NULL; yine de NULL'da kilit kalmasın diye COALESCE.
+ */
 export const MARK_DISPATCHED_SQL = `
 INSERT INTO run_slots (slot_key, status, dispatched_at, updated_at)
 VALUES ($1::text, 'dispatched', now(), now())
 ON CONFLICT (slot_key) DO UPDATE
 SET status = 'dispatched', dispatched_at = now(), updated_at = now()
 WHERE run_slots.status <> 'done'
+  AND NOT (
+      run_slots.status = 'running'
+      AND COALESCE(run_slots.updated_at, '-infinity'::timestamptz) > now() - interval '30 minutes'
+  )
+RETURNING slot_key
 `;
 
 export const CLAIM_AUTH_WARNING_SQL = `

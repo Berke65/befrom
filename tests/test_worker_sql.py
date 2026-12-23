@@ -385,3 +385,116 @@ def test_missed_detail_and_report_read_the_single_measure(clean_db) -> None:
     assert Decimal(detail["fee_rate"]) == Decimal("0.002")
     assert report == {"total": 2, "bought": 0, "skipped": 1, "pending": 0, "expired": 1}
 
+
+
+# --- MARK_DISPATCHED_SQL: bütün modların tetikleyicisi (g4) ---------------------------
+# run_slots kuralları (0006_run_slots.py): slot_key PK, status CHECK
+# ('dispatched','running','waiting','done','failed'), updated_at NOT NULL default now().
+# Kurulum her slot_key'i bir kez yazar, durumlar CHECK listesinden, updated_at hep dolu.
+
+FIRST_SLOTS = [
+    "crypto 2026-12-27 09:00",
+    "bist 2026-12-28 18:30",
+    "evaluate 2026-12-27 19:00",
+    "backup 2026-12-27 03:30",
+    "report 2026-12-27 20:00",
+]
+
+
+def _mark(conn, catalog: dict[str, str], slot: str) -> list:
+    return conn.execute(*_convert_placeholders(catalog["MARK_DISPATCHED_SQL"], [slot])).fetchall()
+
+
+def _slot(conn, slot: str):
+    return conn.execute(
+        "SELECT status, dispatched_at, updated_at FROM run_slots WHERE slot_key = %s", (slot,)
+    ).fetchone()
+
+
+def _seed_slot(conn, slot: str, status: str, age_minutes: int) -> None:
+    conn.execute(
+        """
+        INSERT INTO run_slots (slot_key, status, dispatched_at, updated_at)
+        VALUES (%s, %s, now() - make_interval(mins => %s), now() - make_interval(mins => %s))
+        """,
+        (slot, status, age_minutes, age_minutes),
+    )
+
+
+@pytest.mark.parametrize("slot", FIRST_SLOTS, ids=lambda s: s.split()[0])
+def test_mark_dispatched_first_trigger_of_the_day_inserts_the_slot(clean_db, slot) -> None:
+    import psycopg
+
+    catalog = {entry["name"]: entry["query"]["text"] for entry in _load_worker_catalog()}
+    with psycopg.connect(_psycopg_url(), autocommit=True) as conn:
+        assert _slot(conn, slot) is None
+        assert _mark(conn, catalog, slot) == [(slot,)]
+        status, dispatched_at, updated_at = _slot(conn, slot)
+    assert status == "dispatched"
+    assert dispatched_at is not None and updated_at is not None
+
+
+@pytest.mark.parametrize("status", ["failed", "waiting", "dispatched"])
+def test_mark_dispatched_redispatches_failed_waiting_and_dispatched_like_before(clean_db, status) -> None:
+    """Bugünkü davranış: bu üç durumda satır yeniden 'dispatched' olur ve döner
+    (zamanlamayı Worker'daki shouldDispatch belirler, SQL değil)."""
+    import psycopg
+
+    catalog = {entry["name"]: entry["query"]["text"] for entry in _load_worker_catalog()}
+    slot = "report 2026-12-27 20:00"
+    with psycopg.connect(_psycopg_url(), autocommit=True) as conn:
+        _seed_slot(conn, slot, status, age_minutes=5)
+        before = _slot(conn, slot)
+        assert _mark(conn, catalog, slot) == [(slot,)]
+        after = _slot(conn, slot)
+    assert after[0] == "dispatched"
+    assert after[1] > before[1] and after[2] > before[2]
+
+
+def test_mark_dispatched_never_reopens_a_done_slot(clean_db) -> None:
+    import psycopg
+
+    catalog = {entry["name"]: entry["query"]["text"] for entry in _load_worker_catalog()}
+    slot = "report 2026-12-27 20:00"
+    with psycopg.connect(_psycopg_url(), autocommit=True) as conn:
+        _seed_slot(conn, slot, "done", age_minutes=120)
+        assert _mark(conn, catalog, slot) == []
+        assert _slot(conn, slot)[0] == "done"
+
+
+def test_mark_dispatched_leaves_a_fresh_running_slot_alone_but_retakes_a_stale_one(clean_db) -> None:
+    """Gönderim sürerken (running, 30 dk içinde) ikinci karne tetiklenmez; 30 dakikadan
+    eski running (çökmüş koşu) yeniden tetiklenebilir, slot sonsuza kadar kilitlenmez."""
+    import psycopg
+
+    catalog = {entry["name"]: entry["query"]["text"] for entry in _load_worker_catalog()}
+    fresh, stale = "report 2026-12-27 20:00", "crypto 2026-12-27 21:00"
+    with psycopg.connect(_psycopg_url(), autocommit=True) as conn:
+        _seed_slot(conn, fresh, "running", age_minutes=1)
+        _seed_slot(conn, stale, "running", age_minutes=31)
+        assert _mark(conn, catalog, fresh) == []
+        assert _slot(conn, fresh)[0] == "running"
+        assert _mark(conn, catalog, stale) == [(stale,)]
+        assert _slot(conn, stale)[0] == "dispatched"
+
+
+def test_python_claim_slot_refreshes_updated_at_so_mark_sees_running(clean_db) -> None:
+    """claim_slot 'running' yazarken updated_at = now() yapar; hemen ardından gelen
+    MARK_DISPATCHED satırı ezmez."""
+    import psycopg
+    from sqlalchemy.orm import Session
+    from src.db.repository import Repository
+
+    catalog = {entry["name"]: entry["query"]["text"] for entry in _load_worker_catalog()}
+    slot = "report 2026-12-27 20:00"
+    with psycopg.connect(_psycopg_url(), autocommit=True) as conn:
+        _seed_slot(conn, slot, "dispatched", age_minutes=45)
+    with Session(clean_db) as session:
+        assert Repository(session).claim_slot(slot) is True
+        session.commit()
+    with psycopg.connect(_psycopg_url(), autocommit=True) as conn:
+        status, _dispatched_at, updated_at = _slot(conn, slot)
+        assert status == "running"
+        age = conn.execute("SELECT now() - %s::timestamptz", (updated_at,)).fetchone()[0]
+        assert age.total_seconds() < 60
+        assert _mark(conn, catalog, slot) == []

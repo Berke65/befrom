@@ -7,6 +7,7 @@ import time
 from collections.abc import Callable
 
 from src.config import RETRY_ATTEMPTS, RETRY_BASE_SECONDS
+from src.notify.redact import redact
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +31,7 @@ def with_retry[T](
                 "Ağ çağrısı başarısız (%s/%s): %s. %.0f sn sonra tekrar denenecek.",
                 attempt,
                 attempts,
-                exc,
+                redact(str(exc)),
                 delay,
             )
             time.sleep(delay)

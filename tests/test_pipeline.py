@@ -673,9 +673,11 @@ class _RunRepo(MemoryRepository):
         return code_revision()
 
     def claim_slot(self, slot: str) -> bool:
-        if slot in self.claimed:
+        # repository.claim_slot gibi: yalnız yeni, dispatched, waiting ya da failed alınır.
+        if slot in self.claimed and self.slot_status.get(slot) not in {"dispatched", "waiting", "failed"}:
             return False
         self.claimed.add(slot)
+        self.slot_status[slot] = "running"
         return True
 
     def set_slot_status(self, slot: str, status: str) -> None:
@@ -691,6 +693,12 @@ class _RunRepo(MemoryRepository):
 
 
 class _FakeSession:
+    def get(self, _model, run_id):
+        # _note_late_error çalışma kaydını yeniden okur (karne testleri "report" koşturur).
+        from types import SimpleNamespace
+
+        return SimpleNamespace(id=run_id, run_type="report")
+
     def commit(self) -> None: ...
     def rollback(self) -> None: ...
     def close(self) -> None: ...
@@ -722,7 +730,9 @@ def _report_run(monkeypatch, repo: _RunRepo) -> tuple[list, list]:
         return [], []
 
     sent_items = sent
-    monkeypatch.setattr(runner, "send_outgoing", send)
+    if not hasattr(repo, "send"):
+        repo.send = send
+    monkeypatch.setattr(runner, "send_outgoing", lambda *args, **kwargs: repo.send(*args, **kwargs))
     monkeypatch.setattr(runner, "ping_mode", lambda mode, event, _urls: pings.append((mode, event)))
     return sent, pings
 
@@ -991,3 +1001,75 @@ def test_rewrite_keeps_deposit_only_for_the_same_period(monkeypatch) -> None:
     stats = _evaluate(repo, now=_SCALE_NOW)
     assert repo.results[(1, 20)].deposit_return_pct is not None
     assert any(note.startswith("mevduat geriye doldurma") for note in stats.notes)
+
+
+# --- g4: karne gönderilemezse başarısız, slot gönderim bitene kadar alınmış ---------------
+
+
+def test_report_send_failure_fails_the_run_marks_the_slot_failed_and_retries(monkeypatch) -> None:
+    from src.jobs.runner import run
+    from src.notify.telegram import TelegramError
+
+    repo = _RunRepo()
+
+    def broken(_token, _chat, _items, *, sent=None):
+        raise TelegramError("sendMessage", "HTTP 502: Bad Gateway")
+
+    repo.send = broken
+    sent, pings = _report_run(monkeypatch, repo)
+    slot = "report 2026-12-27 20:00"
+    assert run("report", slot=slot) == "failed"
+    assert pings == [("report", "fail")]
+    assert repo.slot_status[slot] == "failed"
+    assert repo.finished[-1]["status"] == "failed"
+
+    del repo.send  # Telegram düzeldi; Worker ya da yedek cron aynı slotu yeniden getirir.
+    sent2, pings2 = _report_run(monkeypatch, repo)
+    assert run("report", slot=slot) == "success"
+    assert len(sent2) == 1 and sent2[0].label == "karne"
+    assert repo.slot_status[slot] == "done"
+    assert pings2[-1] == ("report", "success")
+
+
+def test_report_not_in_the_sent_list_is_a_failure(monkeypatch) -> None:
+    from src.jobs.runner import run
+
+    repo = _RunRepo()
+
+    def silent(_token, _chat, _items, *, sent=None):
+        return [], []  # hata yok ama karne gönderilenlerde değil
+
+    repo.send = silent
+    _sent, pings = _report_run(monkeypatch, repo)
+    assert run("report", slot="report 2026-12-27 20:00") == "failed"
+    assert pings == [("report", "fail")]
+    assert repo.slot_status["report 2026-12-27 20:00"] == "failed"
+
+
+def test_report_slot_stays_taken_while_sending(monkeypatch, caplog) -> None:
+    import logging
+
+    from src.jobs.runner import run
+
+    repo = _RunRepo()
+    slot = "report 2026-12-27 20:00"
+    seen: dict = {}
+
+    def sending(_token, _chat, items, *, sent=None):
+        # Gönderim sürerken yedek cron aynı slotla gelir: slot hâlâ "running".
+        seen["status_during_send"] = repo.slot_status[slot]
+        with caplog.at_level(logging.INFO, logger="src.jobs.runner"):
+            seen["second"] = run("report", slot=slot)
+        for item in items:
+            if sent is not None:
+                sent.append(item)
+        return [], []
+
+    repo.send = sending
+    _sent, pings = _report_run(monkeypatch, repo)
+    assert run("report", slot=slot) == "success"
+    assert seen["status_during_send"] == "running"
+    assert seen["second"] == "success"  # bilerek atlandı
+    assert f"slot zaten alınmış: {slot}, iş atlandı" in caplog.text
+    assert [item["run_type"] for item in repo.finished] == ["report"]  # tek karne
+    assert repo.slot_status[slot] == "done"

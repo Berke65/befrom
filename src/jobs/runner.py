@@ -44,6 +44,7 @@ from src.jobs.calendar import parse_slot
 from src.jobs.slots import is_final_attempt
 from src.logging_setup import setup_logging
 from src.notify.healthchecks import ping_mode
+from src.notify.redact import redact
 from src.notify.report import build_weekly_report, week_window
 from src.notify.stop_alert import (
     build_no_stop_message,
@@ -351,7 +352,7 @@ def _scan(
             )
         except Exception as exc:
             logger.exception("%s puanlanamadı", asset.symbol)
-            stats.errors.append({"symbol": asset.symbol, "stage": "puan", "message": str(exc)[:500]})
+            stats.errors.append({"symbol": asset.symbol, "stage": "puan", "message": redact(str(exc))[:500]})
 
     lines: list[SignalLine] = []
     unsaved: list[str] = []
@@ -419,11 +420,12 @@ def _scan(
             elapsed_seconds=elapsed,
         ),
     )
-    stats.outgoing = [Outgoing(text=summary + notice)]
+    stats.outgoing = [Outgoing(text=summary + notice, label="tarama")]
     for line in lines:
         stats.outgoing.append(
             Outgoing(
                 text=build_signal_message(line),
+                label="sinyal",
                 signal_id=line.signal_id,
                 markup=decision_keyboard(line.signal_id),
             )
@@ -502,7 +504,7 @@ def _save_signal(
             repo.open_pending_decision(signal_id)
     except Exception as exc:
         logger.exception("%s sinyali yazılamadı", item.symbol)
-        return None, {"symbol": item.symbol, "stage": "kayit", "message": str(exc)[:500]}
+        return None, {"symbol": item.symbol, "stage": "kayit", "message": redact(str(exc))[:500]}
     return (
         SignalLine(
             symbol=item.symbol,
@@ -695,7 +697,7 @@ def _evaluate(
         except Exception as exc:
             logger.exception("%s ölçülemedi", signal.asset.symbol)
             stats.errors.append(
-                {"symbol": signal.asset.symbol, "stage": "olcum", "message": str(exc)[:500]}
+                {"symbol": signal.asset.symbol, "stage": "olcum", "message": redact(str(exc))[:500]}
             )
 
     if stats.filled_deposit:
@@ -736,15 +738,16 @@ def _evaluate(
             errors=stats.errors,
             manual=manual,
         )
-        stats.outgoing.append(Outgoing(text=stats.message))
+        stats.outgoing.append(Outgoing(text=stats.message, label="sonuç özeti"))
     if restated:
-        stats.outgoing.append(Outgoing(text=build_restatement_message(restated)))
+        stats.outgoing.append(Outgoing(text=build_restatement_message(restated), label="yeniden ifade"))
     if corrected:
-        stats.outgoing.append(Outgoing(text=build_correction_message(corrected)))
+        stats.outgoing.append(Outgoing(text=build_correction_message(corrected), label="sonuç düzeltildi"))
     if closed:
         stats.outgoing.append(
             Outgoing(
                 text=build_closed_message(closed),
+                label="takip bitti",
                 closed_position_ids=tuple(row.position_id for row in closed),
                 closed_stamp=stamp,
             )
@@ -765,6 +768,9 @@ def _held_candles(prices: dict[int, list], repo: Repository, row, today: date) -
     return count or None
 
 
+REPORT_LABEL = "karne"
+
+
 def weekly_report(
     repo: Repository, *, slot: str | None, now: datetime, manual: bool = False
 ) -> Outgoing:
@@ -775,7 +781,7 @@ def weekly_report(
     reference = parse_slot(slot)[1].date() if slot else now.astimezone(TIMEZONE).date()
     week_start, week_end = week_window(reference)
     data = repo.weekly_report_data(week_start, week_end)
-    return Outgoing(text=build_weekly_report(data, week_start, week_end, manual=manual))
+    return Outgoing(text=build_weekly_report(data, week_start, week_end, manual=manual), label=REPORT_LABEL)
 
 
 CLOSED_BACKFILL_KEY = "tracking_closed_backfill"
@@ -799,7 +805,7 @@ def attach_tracking(repo: Repository, stats: ScanStats, asset_types: list[str]) 
         logger.exception("Takip bloğu okunamadı")
         summary = stats.outgoing[0]
         stats.outgoing[0] = replace(summary, text=f"{summary.text}\n{TRACKING_FAILED_TEXT}")
-        return {"symbol": "-", "stage": "takip", "message": str(exc)[:500]}
+        return {"symbol": "-", "stage": "takip", "message": redact(str(exc))[:500]}
     block = build_tracking_block(rows, positions)
     if block:
         summary = stats.outgoing[0]
@@ -833,7 +839,10 @@ def attach_stop_alerts(
                         claimed = repo.claim_no_stop_notice(candidate, today)
                         if claimed is not None:
                             alerts.append(
-                                Outgoing(text=build_no_stop_message(candidate), stop_alert_ids=(claimed,))
+                                Outgoing(
+                                    text=build_no_stop_message(candidate), label="stop yok",
+                                    stop_alert_ids=(claimed,),
+                                )
                             )
                     continue
                 linked += 1
@@ -848,6 +857,7 @@ def attach_stop_alerts(
                 alerts.append(
                     Outgoing(
                         text=build_stop_message(candidate, decision),
+                        label="stop",
                         markup=stop_keyboard(candidate.asset_id, claimed),
                         stop_alert_ids=(claimed,),
                     )
@@ -855,7 +865,7 @@ def attach_stop_alerts(
     except Exception as exc:
         logger.exception("Stop uyarıları okunamadı")
         note = f"stop kontrolü ({label}): okunamadı"
-        return note, {"symbol": "-", "stage": "stop_uyari", "message": str(exc)[:500]}
+        return note, {"symbol": "-", "stage": "stop_uyari", "message": redact(str(exc))[:500]}
     stop_count = sum(1 for item in alerts if item.markup is not None)
     stats.outgoing.extend(alerts)
     return stop_note(label, len(candidates), linked, no_stop, stop_count, snoozed), None
@@ -956,6 +966,18 @@ def _write_failed_run(mode: str, errors: list[dict], scanned: int, created: int)
         session.close()
 
 
+def _mark_slot(slot: str, status: str) -> None:
+    session = get_session_factory()()
+    try:
+        Repository(session).set_slot_status(slot, status)
+        session.commit()
+    except Exception:
+        session.rollback()
+        logger.exception("Slot durumu yazılamadı: %s", slot)
+    finally:
+        session.close()
+
+
 def _note_late_error(run_id: int, status: str, scanned: int, created: int, errors: list[dict]) -> None:
     session = get_session_factory()()
     try:
@@ -992,6 +1014,8 @@ def run(mode: str, *, slot: str | None = None, manual: bool = False) -> str:
         repo = Repository(session)
         if not schema_matches(repo.alembic_revision(), code_revision()):
             logger.info(SCHEMA_SKIP_TEXT)
+            if mode == "report":
+                logger.info("karne gönderilmedi (şema)")
             try:
                 send_messages(
                     settings.telegram_token,
@@ -1003,6 +1027,7 @@ def run(mode: str, *, slot: str | None = None, manual: bool = False) -> str:
             status = "success"
             hc_event = None
         elif slot and not manual and not repo.claim_slot(slot):
+            logger.info("slot zaten alınmış: %s, iş atlandı", slot)
             session.commit()
             status = "success"
             hc_event = "success"
@@ -1017,8 +1042,8 @@ def run(mode: str, *, slot: str | None = None, manual: bool = False) -> str:
                 # Karne yalnız okur: tarama, evaluate, EVDS ve gölge senkronu yok.
                 messages.append(weekly_report(repo, slot=slot, now=now, manual=manual))
                 status = "success"
-                if claimed and slot:
-                    repo.set_slot_status(slot, "done")
+                # Slot "done" gönderimden SONRA: gönderim sürerken slot "running"
+                # kalır, yedek cron ya da Worker ikinci karneyi başlatamaz.
                 _finish(repo, run_log, status, 0, 0, [], notes)
                 session.commit()
                 hc_event = "success"
@@ -1080,7 +1105,7 @@ def run(mode: str, *, slot: str | None = None, manual: bool = False) -> str:
                         messages.extend(scan_stats.outgoing)
                     messages.extend(evaluated_outgoing)
                     if notice and repo.mark_notice_once("evds", now.date().isoformat()):
-                        messages.append(Outgoing(text=notice))
+                        messages.append(Outgoing(text=notice, label="evds uyarısı"))
                     status = "partial" if errors else "success"
                     if claimed and slot:
                         repo.set_slot_status(slot, "done")
@@ -1100,7 +1125,7 @@ def run(mode: str, *, slot: str | None = None, manual: bool = False) -> str:
                 except Exception:
                     session.rollback()
         logger.exception("Çalışma başarısız")
-        errors.append({"symbol": "-", "stage": "sistem", "message": str(exc)[:500]})
+        errors.append({"symbol": "-", "stage": "sistem", "message": redact(str(exc))[:500]})
         _write_failed_run(mode, errors, scanned, created)
     else:
         if messages and run_log is not None and hc_event is not None:
@@ -1118,6 +1143,12 @@ def run(mode: str, *, slot: str | None = None, manual: bool = False) -> str:
                     repo.clear_decision_message(signal_id)
                 if delivered or cleared:
                     session.commit()
+                if mode == "report":
+                    if not any(item.label == REPORT_LABEL for item in sent):
+                        raise RuntimeError("karne Telegram'a gönderilmedi")
+                    if claimed and slot:
+                        repo.set_slot_status(slot, "done")
+                        session.commit()
             except Exception as exc:
                 logger.exception("Telegram gönderilemedi")
                 claims = unsent_claims(messages, sent)
@@ -1126,9 +1157,14 @@ def run(mode: str, *, slot: str | None = None, manual: bool = False) -> str:
                 stop_ids = unsent_stop_alerts(messages, sent)
                 if stop_ids:
                     _release_stop_alerts(stop_ids)
-                errors.append({"symbol": "-", "stage": "telegram", "message": str(exc)[:500]})
+                errors.append({"symbol": "-", "stage": "telegram", "message": redact(str(exc))[:500]})
                 status = "partial"
                 hc_event = "fail"
+                if mode == "report":
+                    # Karne gönderilemezse koşu başarısız; slot yeniden denenebilir.
+                    status = "failed"
+                    if claimed and slot:
+                        _mark_slot(slot, "failed")
                 _note_late_error(run_log.id, status, scanned, created, errors)
     finally:
         if session is not None:

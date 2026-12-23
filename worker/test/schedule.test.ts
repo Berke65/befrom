@@ -172,6 +172,7 @@ describe("dispatch", () => {
     const inserted: string[] = [];
     const db: Database = {
       query: async (text, values) => {
+        if (text === MARK_DISPATCHED_SQL) return [{ slot_key: String(values?.[0]) }];
         if (text.includes("DO NOTHING")) {
           const key = String(values?.[0]);
           if (inserted.includes(key)) return [];
@@ -209,6 +210,7 @@ describe("dispatch", () => {
 function claimDb(inserted: string[]): Database {
   return {
     query: async (text, values) => {
+      if (text === MARK_DISPATCHED_SQL) return [{ slot_key: String(values?.[0]) }];
       if (text.includes("DO NOTHING")) {
         const key = String(values?.[0]);
         if (inserted.includes(key)) return [];
@@ -244,7 +246,7 @@ function slotDb(log: string[], fail?: Error, clock: { now: Date } = { now: new D
       if (text === MARK_DISPATCHED_SQL) {
         log.push(`mark ${key}`);
         slots.set(key, clock.now.toISOString());
-        return [];
+        return [{ slot_key: key }];
       }
       if (text.includes("DO NOTHING")) {
         if (warnings.includes(key)) return [];
@@ -403,5 +405,33 @@ describe("runScheduled: try/catch davranışı değiştirmez", () => {
     expect(steps).toEqual(["scheduled.db", "scheduled.notify"]);
     expect(logs.errors.join("\n")).not.toContain(SCHEDULED_DB_PASSWORD);
     expect(logs.errors.join("\n")).not.toContain(FAKE_HOST);
+  });
+});
+
+
+describe("MARK_DISPATCHED_SQL satır döndürmezse", () => {
+  it("does not call GitHub when the slot is running or done", async () => {
+    const marks: string[] = [];
+    const db: Database = {
+      query: async (text, values) => {
+        if (text === MARK_DISPATCHED_SQL) marks.push(String(values?.[0]));
+        return []; // slot yok gibi okunur ama MARK satır döndürmez (süren koşu)
+      },
+      transaction: async () => [],
+    };
+    const fetchFn = vi.fn(async () => new Response(null, { status: 204 }));
+    // 27.12 pazar 20:05 TR: karne slotu vadeli.
+    const sent = await runDueSlots(db, fetchFn, "token", new Date("2026-12-27T17:05:00Z"), async () => {});
+    expect(marks).toContain("report 2026-12-27 20:00");
+    expect(sent).toEqual([]);
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it("guards a running slot for 30 minutes and still returns a row", () => {
+    expect(MARK_DISPATCHED_SQL).toContain("run_slots.status <> 'done'");
+    expect(MARK_DISPATCHED_SQL).toContain("run_slots.status = 'running'");
+    expect(MARK_DISPATCHED_SQL).toContain("interval '30 minutes'");
+    expect(MARK_DISPATCHED_SQL).toContain("COALESCE(run_slots.updated_at");
+    expect(MARK_DISPATCHED_SQL).toContain("RETURNING slot_key");
   });
 });

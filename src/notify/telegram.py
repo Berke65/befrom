@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
@@ -16,8 +17,19 @@ from src.config import (
     TELEGRAM_MAX_CHARS,
 )
 from src.data.retry import with_retry
+from src.notify.redact import redact
 
 _POSITIVE_RULES = tuple(name for name in RULE_NAMES if name != "near_52w_low")
+
+
+logger = logging.getLogger(__name__)
+
+
+class TelegramError(RuntimeError):
+    """Telegram çağrısı başarısız. Metinde adres (dolayısıyla token) bulunmaz."""
+
+    def __init__(self, method: str, detail: str) -> None:
+        super().__init__(f"Telegram {method}: {redact(detail)}")
 
 
 @dataclass(frozen=True)
@@ -48,6 +60,8 @@ class Outgoing:
     closed_stamp: datetime | None = None
     # Stop uyarısı: bu mesajla iddia edilen stop_alerts satırları. Gönderilemezse silinir.
     stop_alert_ids: tuple[int, ...] = ()
+    # Gönderim logundaki etiket (karne, tarama, sinyal, stop, takip bitti, ...).
+    label: str = "mesaj"
 
 
 @dataclass(frozen=True)
@@ -486,23 +500,58 @@ def send_outgoing(
     cleared: list[int] = []
     for item in items:
         if not item.text.strip():
+            logger.info("Telegram: boş mesaj atlandı: %s", item.label)
             continue
         if item.edit_message_id is not None:
             _edit(edit_url, chat_id, item.edit_message_id, item.text, item.markup)
+            logger.info("Telegram düzenlendi: %s, message_id=%s", item.label, item.edit_message_id)
             if item.clear_message_for is not None:
                 cleared.append(item.clear_message_for)
             if sent is not None:
                 sent.append(item)
             continue
         chunks = split_message(item.text)
+        ids: list[int] = []
         for index, chunk in enumerate(chunks):
             markup = item.markup if index == len(chunks) - 1 else None
             message_id = _post(url, chat_id, chunk, markup, silent=item.silent)
+            ids.append(message_id)
             if item.signal_id is not None and index == len(chunks) - 1:
                 linked.append((item.signal_id, message_id))
+        # Token ve chat id asla loglanmaz; yalnız etiket, parça sayısı, message_id.
+        logger.info("Telegram gönderildi: %s, %s parça, message_id=%s", item.label, len(chunks), ids)
         if sent is not None:
             sent.append(item)
     return linked, cleared
+
+
+def _call(method: str, url: str, payload: dict) -> dict:
+    """Tek Telegram isteği. Her requests hatası (HTTP, zaman aşımı, bağlantı, JSON)
+    adres içermeyen TelegramError'a çevrilir; zincir kesilir (from None) ki
+    traceback eski, adresli hatayı basmasın. Yeniden deneme çağırandadır."""
+    try:
+        response = requests.post(url, json=payload, timeout=30)
+    except requests.RequestException as exc:
+        raise TelegramError(method, type(exc).__name__) from None
+    try:
+        response.raise_for_status()
+    except requests.RequestException:
+        status = getattr(response, "status_code", "?")
+        raise TelegramError(method, f"HTTP {status}: {_description(response)}") from None
+    try:
+        body = response.json()
+    except ValueError:
+        raise TelegramError(method, "yanıt JSON değil") from None
+    if not body.get("ok"):
+        raise TelegramError(method, str(body.get("description", "Telegram hatası")))
+    return body
+
+
+def _description(response) -> str:
+    try:
+        return str(response.json().get("description", "Telegram hatası"))
+    except Exception:
+        return "Telegram hatası"
 
 
 def _post(
@@ -519,11 +568,7 @@ def _post(
             payload["reply_markup"] = reply_markup
         if silent:
             payload["disable_notification"] = True
-        response = requests.post(url, json=payload, timeout=30)
-        response.raise_for_status()
-        body = response.json()
-        if not body.get("ok"):
-            raise RuntimeError(str(body.get("description", "Telegram hatası")))
+        body = _call("sendMessage", url, payload)
         return int(body["result"]["message_id"])
 
     return with_retry(call)
@@ -537,19 +582,15 @@ def _edit(
     reply_markup: dict | None = None,
 ) -> None:
     def call() -> None:
-        response = requests.post(
+        _call(
+            "editMessageText",
             url,
-            json={
+            {
                 "chat_id": chat_id,
                 "message_id": message_id,
                 "text": text,
                 "reply_markup": reply_markup or {"inline_keyboard": []},
             },
-            timeout=30,
         )
-        response.raise_for_status()
-        body = response.json()
-        if not body.get("ok"):
-            raise RuntimeError(str(body.get("description", "Telegram hatası")))
 
     with_retry(call)

@@ -117,7 +117,8 @@ export async function runDueSlots(
   for (const item of dueSlots(now)) {
     const rows = await db.query(SLOT_STATE_SQL, [item.slot]);
     if (!shouldDispatch(slotState(rows), now, item.final)) continue;
-    await db.query(MARK_DISPATCHED_SQL, [item.slot]);
+    const marked = await db.query(MARK_DISPATCHED_SQL, [item.slot]);
+    if (marked.length === 0) continue; // süren koşu ya da bitmiş slot: tetikleme yok
     const result = await dispatchOnceWithRetry(fetchFn, token, item);
     sent.push(item.slot);
     const text = githubFailureText(result.status, result.body, token);
