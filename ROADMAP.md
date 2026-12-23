@@ -586,6 +586,28 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
         8 hisse × 3 ayda avantajda yalnız 3 sinyal verdi (n ≥ 5 şartı), boy
         büyütüldü; tohum ve eşik değişmedi. Yeni testler tek koşuda yerelde
         ~45 sn (CI'da 3 kez koşar).
+        EŞİK FARKI (açıkça): F3-d planında saf rastgele için "|ortalama| ≤ 2
+        standart hata", kayma için "fark > +5 puan / < −5 puan" yazıyordu.
+        Uygulamada testi yazarken koşudan önce t eşiklerine geçildi: saf
+        rastgele |t| < 3, kayma t > 3 / t < −3 (n ≥ 5). Plandaki eşiklerle ağır
+        deneme şöyle olurdu: saf rastgelede tohum 101 KALIRDI (t = −2,33 > 2);
+        +%1 kaymada 5 tohumun hepsi geçerdi (+9,45..+18,18); −%1 kaymada 5
+        tohumun HİÇBİRİ geçmezdi (−2,92..−4,31; stop kaybı sınırlıyor). Yani
+        uygulanan eşik plandakinden gevşek; geçiş bu farka bağlı. Ek kanıt için
+        saf rastgele 20 yeni tohumla koşuldu (aşağıda).
+        EK DENEME (23.12, yalnız yerel, sentetik; ölçütler koşudan önce kullanıcıca
+        sabitlendi): saf rastgele senaryo, YENİ tohumlar 201-220, 12 hisse,
+        2024-03-01..2024-12-31, 200 tekrar; kod ve eşik değişmedi. Tohum başına
+        (n, ortalama fark puan, t): 201 27 +0,276 +0,20 · 202 25 −1,190 −1,09 ·
+        203 27 −1,112 −0,84 · 204 40 −0,914 −0,78 · 205 19 −1,708 −1,20 ·
+        206 26 +1,525 +0,87 · 207 38 +1,799 +1,47 · 208 42 −0,662 −0,63 ·
+        209 37 +0,443 +0,45 · 210 39 −0,499 −0,40 · 211 37 +1,657 +1,06 ·
+        212 40 −0,854 −0,84 · 213 27 +0,316 +0,26 · 214 25 +1,772 +1,16 ·
+        215 40 +0,193 +0,16 · 216 35 +1,281 +1,01 · 217 27 +0,583 +0,33 ·
+        218 43 −0,384 −0,36 · 219 29 −1,105 −0,83 · 220 27 +2,334 +1,39.
+        Toplam: 20 farkın ortalaması +0,187, standart hatası 0,270 (2 SH =
+        0,541) → ölçüt 1 GEÇTİ (|0,187| ≤ 0,541). |t| > 2 çıkan tohum 0 (sınır
+        4) → ölçüt 2 GEÇTİ. En büyük |t| 1,47 (207). Süre tohum başına ~21 sn.
         Süre (yerel, sentetik): motor varlık-gün başına ~10,7 ms (göstergeler,
         puan, kalite, pencere), bir günün 1000 tekrarı ~0,2 sn. Tahmin: BIST
         hüküm ~150 bin varlık-gün ≈ 27 dk + rastgele ≤ 5 dk; BIST bilgi ~190
