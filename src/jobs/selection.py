@@ -40,6 +40,13 @@ from src.validation.quality import QualityIssue, inspect_candles
 logger = logging.getLogger("src.jobs.runner")
 
 
+class DatabaseUnusable(Exception):
+    """Veritabanı bağlantısı koptu ya da oturum kullanılamaz: hata o varlığın değildir.
+
+    Port bunu fırlatırsa zincir varlık varlık sürmez, hata yukarı çıkar. Asıl hata
+    __cause__'da korunur. Bu modül veritabanını tanımaz; ayrımı port yapar."""
+
+
 class SelectionPort(Protocol):
     def candles(self, asset: Asset, asset_type: str) -> list[Candle]:
         """Varlığın kapanmış mumları (canlıda: closed_candles(repo.get_prices(...)))."""
@@ -179,6 +186,8 @@ def select_day(inputs: DayInputs, port: SelectionPort) -> DaySelection:
                 )
             )
             scored[asset.symbol] = (asset, result, bar_day, candles[-1].source)
+        except DatabaseUnusable:
+            raise
         except Exception as exc:
             logger.exception("%s puanlanamadı", asset.symbol)
             out.errors.append({"symbol": asset.symbol, "stage": "puan", "message": redact(str(exc))[:500]})

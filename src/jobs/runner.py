@@ -8,6 +8,8 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
+from sqlalchemy.exc import PendingRollbackError
+
 from src.config import (
     ASSET_TYPES,
     DEPOSIT_WITHHOLDING,
@@ -37,7 +39,7 @@ from src.evaluation.outcomes import horizons_for
 from src.evaluation.reminders import follow_pending_decisions
 from src.evaluation.scale import detect_change, factor_text
 from src.jobs.calendar import parse_slot
-from src.jobs.selection import DayInputs, select_day, signal_values
+from src.jobs.selection import DatabaseUnusable, DayInputs, select_day, signal_values
 from src.jobs.slots import is_final_attempt
 from src.logging_setup import setup_logging
 from src.notify.healthchecks import ping_mode
@@ -133,6 +135,39 @@ def _dedupe(assets: list[Asset]) -> list[Asset]:
         seen.add(asset.id)
         unique.append(asset)
     return unique
+
+
+# Tek varlığın veritabanı hatası (savepoint geri alındı, tarama sürer). Sabitler burada:
+# src.config'e girerse backtest parametre özeti değişir.
+QUALITY_STAGE = "kalite_kayit"
+PRICE_STORE_STAGE = "fiyat_kayit"
+DELAY_STAGE = "gecikme"
+
+
+def _database_unusable(repo: Repository, exc: BaseException) -> bool:
+    """Bağlantı koptu, oturum geri alma bekliyor ya da kullanılamaz: hata varlığın değil."""
+    seen: BaseException | None = exc
+    while seen is not None:
+        if getattr(seen, "connection_invalidated", False) or isinstance(seen, PendingRollbackError):
+            return True
+        seen = seen.__cause__ or seen.__context__
+    return not getattr(repo.session, "is_active", True)
+
+
+def _isolated_failure(
+    repo: Repository, exc: Exception, symbol: str, stage: str, what: str, *, in_chain: bool = False
+) -> dict:
+    """Savepoint'in DIŞINDA yakalanan hata (flush ve savepoint çıkışı dahil).
+
+    Veritabanı kullanılamıyorsa varlık varlık sürülmez: zincirde (select_day yakalar)
+    DatabaseUnusable, dışında asıl hata yükselir; asıl hata zincirde korunur.
+    Değilse log ve hata satırı; çağıran devam eder."""
+    if _database_unusable(repo, exc):
+        if in_chain:
+            raise DatabaseUnusable(f"{symbol} {what}: veritabanı kullanılamaz") from exc
+        raise exc
+    logger.exception("%s %s", symbol, what)
+    return {"symbol": symbol, "stage": stage, "message": redact(str(exc))[:500]}
 
 
 def _known_error(errors: list[dict], symbol: str) -> bool:
@@ -358,19 +393,34 @@ def _remember_issues(
     issues: list[QualityIssue],
     today: date,
 ) -> None:
-    for issue in issues:
-        repo.add_quality_issue(
-            asset_id=asset.id,
-            issue_date=issue.issue_date,
-            issue_type=issue.issue_type,
-            details=issue.details,
-            excluded_until=issue.excluded_until,
+    """Kayıt ve engel okuması tek savepoint'te. Yazılamazsa (seçenek A) o gün sinyal yine
+    yok, "sorun bulundu" uyarısı yine yazılır, ayrıca kalite_kayit hatası; savepoint'te
+    okunan engel tarihi geri alınınca kullanılmaz (yalnız hata satırı kalır)."""
+    until = None
+    try:
+        with repo.session.begin_nested():
+            for issue in issues:
+                repo.add_quality_issue(
+                    asset_id=asset.id,
+                    issue_date=issue.issue_date,
+                    issue_type=issue.issue_type,
+                    details=issue.details,
+                    excluded_until=issue.excluded_until,
+                )
+            if not issues:
+                until = repo.exclusion_until(asset.id, today)
+    except Exception as exc:
+        stats.errors.append(
+            _isolated_failure(
+                repo, exc, asset.symbol, QUALITY_STAGE, "veri kalitesi kaydı yazılamadı", in_chain=True
+            )
         )
+        if not issues:
+            return
     label = display_name(asset.symbol, asset_type_value(asset.asset_type))
     if issues:
         message = "; ".join(describe(issue) for issue in issues)
     else:
-        until = repo.exclusion_until(asset.id, today)
         stamp = until.strftime("%d.%m.%Y") if until else ""
         message = f"{stamp} tarihine kadar sinyal yok"
     stats.warnings.append({"symbol": label, "message": message})
