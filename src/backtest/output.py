@@ -114,9 +114,9 @@ def write_unit(out: Path, result: UnitResult) -> Path:
             for asset_type, day, symbol, stop, measured, times in result.pool
         ],
     )
-    (folder / "manifest.json").write_text(
-        json.dumps(result.manifest, sort_keys=True, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
+    # LF her platformda (F3-e: parmak izi ve prova özeti Windows'ta da aynı baytlar).
+    (folder / "manifest.json").write_bytes(
+        (json.dumps(result.manifest, sort_keys=True, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
     )
     return folder
 

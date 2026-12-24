@@ -1,0 +1,291 @@
+name: Geriye dönük test - koşu (F3-e)
+run-name: ${{ inputs.tur == 'gercek' && 'GERÇEK' || inputs.tur == 'rapor' && 'RAPOR' || 'PROVA' }} - koşu
+
+# Yalnız elle. docs/BACKTEST.md §13 bağlayıcı.
+# - Varsayılan PROVA: sentetik paket (veri dondur PROVA koşusu), gerçek veriye hiç erişmez.
+# - GERÇEK: backtest/frozen.json'daki donmuş veriyle; onay tam olarak "GERCEK KOSU <freeze_run_id>".
+#   Tek koşu kilidi, kod dondurma ve veri doğrulaması her işin başında (src/backtest/lock.py).
+# - RAPOR: hesap yok; kaynak gerçek koşunun hükmünden rapor, verdict.json bayt bayt aynı olmalı.
+# Hiçbir secret ve veritabanı adresi verilmez; koşu ağsızdır (src/backtest/run.py).
+# Sıra: guard → hukum (hüküm, artifact son adım) → bilgi (yalnız hukum başarılıysa) → rapor.
+# Tahmini süre (gerçek): guard ~3, hukum ~36, bilgi ~45, rapor ~2 dk; duvar ~86 dk, ~90 Actions dk.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tur:
+        description: "prova (sentetik), gercek ya da rapor"
+        type: choice
+        options: [prova, gercek, rapor]
+        default: prova
+      onay:
+        description: "Yalnız gerçek için, tam olarak: GERCEK KOSU <freeze_run_id>"
+        type: string
+        default: ""
+      prova_veri_kosusu:
+        description: "Yalnız prova: veri dondur PROVA koşusunun numarası"
+        type: string
+        default: ""
+      kaynak_kosu:
+        description: "Yalnız rapor: hükmü üreten gerçek koşunun numarası"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: backtest-run
+  cancel-in-progress: false
+
+env:
+  TUR: ${{ inputs.tur == 'gercek' && 'gercek' || inputs.tur == 'rapor' && 'rapor' || 'prova' }}
+  PROVA_VERI: ${{ inputs.prova_veri_kosusu }}
+  KAYNAK: ${{ inputs.kaynak_kosu }}
+
+jobs:
+  guard:
+    name: guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Bağımlılıklar
+        run: pip install -r requirements.txt
+
+      - name: Veri kaynağı
+        id: veri
+        run: python -m src.backtest.wf
+
+      - name: Donmuş veriyi indir
+        if: env.TUR != 'rapor'
+        uses: actions/download-artifact@v7
+        with:
+          name: ${{ steps.veri.outputs.name }}
+          run-id: ${{ steps.veri.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: data
+
+      - name: Veri doğrulama ve deneme kaydı
+        if: env.TUR != 'rapor'
+        run: >-
+          python -m src.backtest.run attempt --kind ${{ steps.veri.outputs.kind }}
+          --data data/bundle --expect ${{ steps.veri.outputs.expect }} --out attempt
+
+      - name: Kilit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ONAY: ${{ inputs.onay }}
+        run: |
+          case "$TUR" in
+            gercek) python -m src.backtest.lock --job guard --attempt attempt/attempt.json ;;
+            rapor) python -m src.backtest.lock --job raporonly --source-run "$KAYNAK" ;;
+            *) python -m src.backtest.lock --job prova ;;
+          esac
+
+      - name: Deneme kaydı
+        if: env.TUR != 'rapor'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.veri.outputs.prefix }}-attempt-a${{ github.run_attempt }}
+          path: attempt/
+          if-no-files-found: error
+          retention-days: 90
+
+  hukum:
+    name: hukum
+    needs: guard
+    if: inputs.tur != 'rapor'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Bağımlılıklar
+        run: pip install -r requirements.txt
+
+      - name: Veri kaynağı
+        id: veri
+        run: python -m src.backtest.wf
+
+      - name: Donmuş veriyi indir
+        uses: actions/download-artifact@v7
+        with:
+          name: ${{ steps.veri.outputs.name }}
+          run-id: ${{ steps.veri.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: data
+
+      - name: Veri doğrulama
+        run: >-
+          python -m src.backtest.run attempt --kind ${{ steps.veri.outputs.kind }} --no-fingerprint
+          --data data/bundle --expect ${{ steps.veri.outputs.expect }} --out attempt
+
+      - name: Kilit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ONAY: ${{ inputs.onay }}
+        run: |
+          if [ "$TUR" = "gercek" ]; then
+            python -m src.backtest.lock --job hukum --attempt attempt/attempt.json
+          else
+            python -m src.backtest.lock --job prova
+          fi
+
+      - name: Hüküm birimleri (BIST hüküm ve kripto hüküm, paralel)
+        run: >-
+          python -m src.backtest.run units --group hukum --kind ${{ steps.veri.outputs.kind }}
+          --data data/bundle --expect ${{ steps.veri.outputs.expect }} --out hukum_out
+
+      - name: Hüküm
+        run: >-
+          python -m src.backtest.run verdict --units hukum_out --attempt attempt/attempt.json
+          --data data/bundle --out hukum_out
+
+      # Son adım: yalnız önceki her adım başarılıysa. Hukum düşerse hiçbir çıktı yüklenmez.
+      - name: Hüküm çıktıları
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.veri.outputs.prefix }}-hukum-a${{ github.run_attempt }}
+          path: hukum_out/
+          if-no-files-found: error
+          retention-days: 90
+
+  bilgi:
+    name: bilgi
+    needs: hukum
+    if: needs.hukum.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Bağımlılıklar
+        run: pip install -r requirements.txt
+
+      - name: Veri kaynağı
+        id: veri
+        run: python -m src.backtest.wf
+
+      - name: Donmuş veriyi indir
+        uses: actions/download-artifact@v7
+        with:
+          name: ${{ steps.veri.outputs.name }}
+          run-id: ${{ steps.veri.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: data
+
+      - name: Veri doğrulama
+        run: >-
+          python -m src.backtest.run attempt --kind ${{ steps.veri.outputs.kind }} --no-fingerprint
+          --data data/bundle --expect ${{ steps.veri.outputs.expect }} --out attempt
+
+      - name: Kilit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$TUR" = "gercek" ]; then
+            python -m src.backtest.lock --job bilgi
+          else
+            python -m src.backtest.lock --job prova
+          fi
+
+      - name: Bilgi birimi (BIST 2012-2020)
+        run: >-
+          python -m src.backtest.run units --group bilgi --kind ${{ steps.veri.outputs.kind }}
+          --data data/bundle --expect ${{ steps.veri.outputs.expect }} --out bilgi_out
+
+      - name: Bilgi çıktıları
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.veri.outputs.prefix }}-bilgi-a${{ github.run_attempt }}
+          path: bilgi_out/
+          if-no-files-found: error
+          retention-days: 90
+
+  rapor:
+    name: rapor
+    needs: [guard, hukum, bilgi]
+    if: >-
+      always() && (
+      (inputs.tur != 'rapor' && needs.hukum.result == 'success') ||
+      (inputs.tur == 'rapor' && needs.guard.result == 'success'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Bağımlılıklar
+        run: pip install -r requirements.txt
+
+      - name: Veri kaynağı
+        id: veri
+        run: python -m src.backtest.wf
+
+      - name: Kilit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$TUR" in
+            gercek) python -m src.backtest.lock --job rapor ;;
+            rapor) python -m src.backtest.lock --job raporonly --source-run "$KAYNAK" ;;
+            *) python -m src.backtest.lock --job prova ;;
+          esac
+
+      - name: Hüküm çıktılarını indir
+        uses: actions/download-artifact@v7
+        with:
+          pattern: ${{ steps.veri.outputs.prefix }}-hukum-a*
+          run-id: ${{ env.TUR == 'rapor' && env.KAYNAK || github.run_id }}
+          github-token: ${{ github.token }}
+          path: hukum_in
+
+      - name: Bilgi çıktılarını indir
+        continue-on-error: true
+        uses: actions/download-artifact@v7
+        with:
+          pattern: ${{ steps.veri.outputs.prefix }}-bilgi-a*
+          run-id: ${{ env.TUR == 'rapor' && env.KAYNAK || github.run_id }}
+          github-token: ${{ github.token }}
+          path: bilgi_in
+
+      - name: Rapor (hüküm yeniden hesaplanır, verdict.json bayt bayt aynı olmalı)
+        run: python -m src.backtest.run report --hukum hukum_in --bilgi bilgi_in --out rapor_out --summary
+
+      - name: Rapor çıktıları
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.veri.outputs.prefix }}-rapor-a${{ github.run_attempt }}
+          path: rapor_out/
+          if-no-files-found: error
+          retention-days: 90

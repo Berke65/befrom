@@ -1,0 +1,26 @@
+{
+  "artifact": "prova-frozen",
+  "bundle_sha256": "ee0c26f0eed120f76b794b70534b40bcf70a6f99cc9dfd466a67fd759ac6684e",
+  "cutoff": "2026-12-22",
+  "files": {
+    "deposit.csv": "9f47e24600d9d9487562973a51eba43cea73f48da9aa0d1a60f017c397aeaa26",
+    "quality.csv": "62a83ba099ce325dd417cc37d9b2cc8c49147f9615e6ce9100333e872ea7a085",
+    "series/BTC-TRY.csv": "53db83228aff9dc94da8f792abdb08fc2b37c10aee66e506b802feecb454f30f",
+    "series/P01.IS.csv": "82f64e1827ec511a201504377afdad648135a044d2be10bd216b52437ba41943",
+    "series/P02.IS.csv": "2d6e725fe70295b85967fbf361d19d2d366f5a10bcbf58444e2c8ece87c26540",
+    "series/P03.IS.csv": "5fd05253a234e52fe79911ae1e48c4a0a67caa3ed44b762c7517cca846b3089a",
+    "series/P04.IS.csv": "6f3892000fb607ae3c900931cb742b633f96cf3016ad23dbbc2df4af26a50a48",
+    "series/P05.IS.csv": "84dd3261649aeb76d3b4ad6bd3c2163d5b8c30120a27ec71005f606e09d69e5f",
+    "series/P06.IS.csv": "77cb5ca215e034809968c43b462feeb18c582198ecab153645ee82a073b1a361",
+    "series/P07.IS.csv": "4fb25950b1397ca6d00b6f830349961d390058c4031e27dd9dfbca9417c5e0f8",
+    "series/P08.IS.csv": "e609d77b46b640bee38e91e2a9051821d95077574c9cfe7dbc59d8e2ff22e265",
+    "series/PA-TRY.csv": "acef628ea14679d40efa00412bd3ab44ba0f222cf6a9a8f6665b0de28708ea95",
+    "series/PB-TRY.csv": "bd39fe009e0078f55264b1534d575d251112d9b5f579d1a6e227c57402f4c19f",
+    "series/SI_F.csv": "a32a158896fdccb802e0bc7796b3abb01b6e7abfa6cda4a75ed2590b8e1c3e73",
+    "series/USDTRY_X.csv": "14792221c888089c145f77264a37bb39ca0e5741766a272623771c99be6ff99c",
+    "series/XU100.IS.csv": "ffb5e9259c06fd29959d05afff166f33f68c68080012bec47aaeebf9e473bc3a"
+  },
+  "fingerprint": "2dabd5cca86c2bae0de6a15870ab3eff024e0c1f15059a6fba18b1cd65ef0196",
+  "mode": "prova",
+  "note": "Prova (sentetik) paketin beklenen özeti ve kural parmak izi (src.backtest.run.fingerprint). Deterministik; Windows ve Linux'ta aynı olmalı (tests/test_backtest_freeze.py, tests/test_backtest_e2e.py). Kural kodu değişirse parmak izi değişir ve bilerek güncellenir."
+}

@@ -1,0 +1,74 @@
+name: Geriye dönük test - veri dondur (F3-e)
+run-name: ${{ inputs.tur == 'gercek' && 'GERÇEK' || 'PROVA' }} - veri dondur
+
+# Yalnız elle. Varsayılan PROVA: sentetik paket, ağsız, secret yok.
+# GERÇEK: Yahoo/Binance/EVDS indirir, 2026-12-22'de keser, kalite özeti ve dosya özetleriyle
+# artifact yapar. Sinyal, puan ya da getiri HESAPLAMAZ. Veritabanı adresi VERİLMEZ.
+# Bir seri alınamazsa ya da ufuk kesim içinde tamamlanmıyorsa paket yazılmaz (kırmızı).
+# Tahmini süre: prova ~2 dk, gerçek ~5 dk (yoklama 78 sn sürmüştü). Üst sınır 30 dk.
+# Artifact 90 gün saklanır; süresi dolarsa otomatik yol yok (docs/BACKTEST.md §13).
+
+on:
+  workflow_dispatch:
+    inputs:
+      tur:
+        description: "prova (sentetik) ya da gercek"
+        type: choice
+        options: [prova, gercek]
+        default: prova
+      onay:
+        description: "Yalnız gerçek için, tam olarak: GERCEK DONDURMA"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backtest-freeze
+  cancel-in-progress: false
+
+jobs:
+  freeze:
+    name: dondur
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Bağımlılıklar
+        run: pip install -r requirements.txt
+
+      - name: Prova dondurma (sentetik, ağsız)
+        if: inputs.tur != 'gercek'
+        run: python -m src.backtest.freeze --mode prova --out frozen_out --expect backtest/prova_frozen.json
+
+      - name: Gerçek dondurma
+        if: inputs.tur == 'gercek'
+        env:
+          ONAY: ${{ inputs.onay }}
+          EVDS_API_KEY: ${{ secrets.EVDS_API_KEY }}
+        run: python -m src.backtest.freeze --mode gercek --out frozen_out
+
+      - name: Prova paketi
+        if: inputs.tur != 'gercek'
+        uses: actions/upload-artifact@v7
+        with:
+          name: prova-frozen
+          path: frozen_out/
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Donmuş veri
+        if: inputs.tur == 'gercek'
+        uses: actions/upload-artifact@v7
+        with:
+          name: backtest-frozen
+          path: frozen_out/
+          if-no-files-found: error
+          retention-days: 90

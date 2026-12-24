@@ -400,3 +400,34 @@ def test_naive_scan_moment_is_never_used() -> None:
     # Port her zaman tz'li tarama anı verir; closed_candles gerçek saate düşmez.
     assert scan_moment("bist", date(2024, 3, 1)).tzinfo is not None
     assert scan_moment("crypto", date(2024, 3, 1)).astimezone(UTC) == datetime(2024, 3, 2, 6, 0, tzinfo=UTC)
+
+
+# --- F3-e: sıçrama ölçüsü mutlak değer (aşağı yönlü hareket de çıkar) ---------------------
+
+
+@pytest.mark.parametrize(
+    ("close", "expected"),
+    [("89", "11.0000"), ("89.5", "10.5000"), ("89.4999", "10.5001")],
+)
+def test_jump_down_is_absolute(close: str, expected: str) -> None:
+    """100 → 89 düşüş 11,0000 yazılır (negatif değil); stop çok aşağıda, pozisyon açık kalır."""
+    # 2. seansta düşer ve öyle kalır (geri dönüş büyük bir yukarı hareket yaratmasın).
+    series = _flat_stock({2: ("100", "100", close, close)} | {i: (close,) * 4 for i in range(3, 26)})
+    result = _measure(series, stop="50")
+    assert result.max_daily_close_change_pct == D(expected)
+    assert result.max_daily_close_change_pct > 0
+
+
+def test_random_side_drops_downward_jumps_too() -> None:
+    """Rastgele tarafı aynı (mutlak) değeri okur: gerçek ölçülmüş düşüşlü pozisyon çıkar."""
+    down = _measure(_flat_stock({2: ("100", "100", "89", "89")} | {i: ("89",) * 4 for i in range(3, 26)}),
+                    stop="50")
+    flat = _measure(_flat_stock(), stop="50")
+    results = {"A": flat, "B": down}
+    eligible = [Eligible(symbol=s, asset_id=i, asset_type="stock", signal_date=SIGNAL_DAY, price=D("10"),
+                         atr=D("0.2"), source="yahoo") for i, s in enumerate(["A", "B"], start=1)]
+    summary, _ = random_day(asset_type="stock", day=SIGNAL_DAY, count=2, eligible=eligible,
+                            budget=D("13000"), draws=3, prefix="t",
+                            measure=lambda symbol, *_: results[symbol], jump_limit_pct=D("10.5"))
+    assert down.max_daily_close_change_pct == D("11.0000")  # 100 → 89, mutlak
+    assert summary.mean_net_pct_ex_jump == flat.net_return_pct
