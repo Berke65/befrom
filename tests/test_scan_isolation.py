@@ -143,6 +143,7 @@ class _TxRepo(_FreezeRepo):
         self.session = _TxSession(self)
         self.failures: dict[tuple[str, int | None], tuple[int, Exception, str]] = {}
         self.calls: dict[tuple[str, int | None], int] = {}
+        self.trace: list[tuple[str, int | None]] = []
         self.finished: list[dict] = []
         self.slot_status: list[tuple[str, str]] = []
 
@@ -176,12 +177,14 @@ class _TxRepo(_FreezeRepo):
         session = object.__getattribute__(self, "session")
         failures = object.__getattribute__(self, "failures")
         calls = object.__getattribute__(self, "calls")
+        trace = object.__getattribute__(self, "trace")
 
         def call(*args, **kwargs):
-            session.check()
             first = args[0] if args else None
             asset_id = kwargs.get("asset_id", first if isinstance(first, int) else None)
             key = (name, asset_id)
+            trace.append(key)  # düşen çağrılar da: kesintiden sonra deneneni görmek için
+            session.check()
             if key in failures:
                 calls[key] = calls.get(key, 0) + 1
                 nth, exc, where = failures[key]
@@ -279,6 +282,15 @@ def _logged_error(caplog, symbol: str) -> bool:
         record.levelno == logging.ERROR and symbol in record.getMessage() and record.exc_info
         for record in caplog.records
     )
+
+
+def _calls_after(repo: _TxRepo, name: str, asset_id: int) -> list[tuple[str, int | None]]:
+    """Düşen çağrıdan sonra denenen repository çağrıları (logdan bağımsız)."""
+    index = repo.trace.index((name, asset_id), 0)
+    nth = repo.failures[(name, asset_id)][0]
+    for _ in range(nth - 1):
+        index = repo.trace.index((name, asset_id), index + 1)
+    return repo.trace[index + 1 :]
 
 
 def _scored_failures(caplog) -> list[str]:
@@ -413,6 +425,7 @@ def test_lost_connection_in_the_quality_write_stops_the_scan_at_once(monkeypatch
         _scan(repo, _settings(), "BIST", ["stock"])
 
     assert _lost_in_chain(caught.value)
+    assert _calls_after(repo, "add_quality_issue", ids["JJJ.IS"]) == [], "kesintiden sonra varlık okundu"
     assert _scored_failures(caplog) == []
 
 
@@ -424,6 +437,7 @@ def test_lost_connection_while_storing_prices_stops_the_scan(monkeypatch) -> Non
         _scan(repo, _settings(), "BIST", ["stock"])
 
     assert _lost_in_chain(caught.value)
+    assert _calls_after(repo, "upsert_prices", ids["AAA.IS"]) == [], "kesintiden sonra varlık okundu"
 
 
 def test_lost_connection_in_the_delay_check_stops_the_scan(monkeypatch) -> None:
@@ -434,6 +448,7 @@ def test_lost_connection_in_the_delay_check_stops_the_scan(monkeypatch) -> None:
         _scan(repo, _settings(), "BIST", ["stock"], defer_bist=True)
 
     assert _lost_in_chain(caught.value)
+    assert _calls_after(repo, "get_prices", ids["AAA.IS"]) == [], "kesintiden sonra varlık okundu"
 
 
 # --- 4. Koşu durumu ve healthchecks ---------------------------------------------------------
@@ -553,6 +568,7 @@ def test_lost_connection_fails_the_run_as_today(monkeypatch) -> None:
         runner.run("bist", slot=SLOT)
 
     assert _lost_in_chain(caught.value)
+    assert _calls_after(repo, "add_quality_issue", ids["JJJ.IS"]) == [], "kesintiden sonra varlık okundu"
     assert pings == ["fail"]
     assert repo.finished[-1]["status"] == "failed"
     assert (SLOT, "failed") in repo.slot_status
