@@ -69,8 +69,8 @@ parametre arama ve ayar yok.
   aynı kalır. Gerçek dondurma, XU100 ve BTC/TRY'de kesimden en az 2 gün sonraki
   mumu görmeden paket yazmaz (kesim mumları kesinleşmiş olsun). Son karar
   gününün ufku kesim içinde tamamlanmalı: hissede 20. seans 2026-12-18,
-  kriptoda 2026-12-20, gram gümüşte 20. mum (ABD tatiline göre en geç ~12-21);
-  tamamlanmazsa paket yazılmaz. Fazladan mumlar ölçümü değiştirmez (ölçüm
+  kriptoda 2026-12-20; gram gümüşte 20. mum kesim içinde olmalı, kod bunu
+  denetler. Tamamlanmazsa paket yazılmaz. Fazladan mumlar ölçümü değiştirmez (ölçüm
   ufukta durur); testle gösterildi (tests/test_backtest_e2e.py).
 - **Tarama anı** (23.12.2026, koşudan önce eklendi):
   - hisse ve gümüş: D günü 18:30 TR (canlı BIST taraması), tek taramada
@@ -418,3 +418,15 @@ Alınamayan varlık yok.
      kod dondurma ve push yasağı, hüküm tespiti, teknik hata tanımı, veri ve
      parametre özeti kuralı, kod hatası istisnası, rapor ve bilgi tekrarı,
      F3-f sonunda repoya alınacak dosyalar.
+- 24.12.2026 (F3-e2, gerçek dondurmadan önce; hiçbir gerçek sonuç görülmedi,
+  yalnız sentetik prova koşuldu):
+  1. §3: gram gümüş için "en geç ~12-21" tahmini kaldırıldı; kural: 20. mum
+     kesim içinde olmalı, kod denetler (freeze.horizon_problems). Kod değişmedi.
+  2. Rapor biçimi (§9; hesap, hüküm, kilit ve parametreler değişmedi, yalnız
+     src/backtest/report.py): PROVA raporunda başlıkta ve özetin üstünde
+     "PROVA - sentetik veri, sonuçların anlamı yok"; tür hüküm klasöründeki
+     run_manifest.json'dan okunur, belirlenemez ya da koşu türüyle çelişirse
+     rapor yazılmaz. "Açıkça kötü" cümlesi ölçütü söyler (rastgele, mevduat ya
+     da ikisi). Tablolarda okunur Türkçe adlar (verdict.json aynen). Gümüş
+     tablolarında "Rastgeleyi yenme" = "uygulanmaz" (§7: tek varlık, rastgele
+     havuzu yok). Sıçrama duyarlılığında çıkarılan sonuç sayısı yazılır.

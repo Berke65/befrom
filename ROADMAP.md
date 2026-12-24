@@ -42,8 +42,8 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
    değişmedi; tests/test_outcome_message.py) → fikir: Telegram
    "Şimdi yeniden çalıştır" butonu; ~21.12 mum karşılaştırması
 5. Faz 3 geriye dönük test (öne alındı, 2B 2. turdan hemen sonra): F3-a, F3-c,
-   F3-b, F3-d, F3-e ✅; sıradaki F3-d+F3-e'nin main'e alınması (kullanıcı onayıyla),
-   sentetik prova, sonra F3-f (gerçek dondurma ve tek koşu)
+   F3-b, F3-d, F3-e ✅ (main'de, sentetik prova yeşil); F3-e2 rapor düzeltmesi ✅
+   (dalda); sıradaki F3-e2'nin main'e alınması, sonra F3-f (gerçek dondurma ve tek koşu)
 6. İzleme sürer; 4-8 hafta sonunda gerçek para kararı (Temel kurallar'daki
    gerçek para kuralına bağlı)
 7. 06.03.2027'den önce WORKER_GITHUB_TOKEN yenileme (o tarihte doluyor)
@@ -552,8 +552,8 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       * Dilim sırası (23.12'de değişti): F3-a veri yoklaması ✅ → F3-c gün
         seçimini saf fonksiyona ayırma (canlı davranış aynı; sonuç üretmediği
         için ön kaydı bozmaz) ✅ → F3-b BACKTEST.md (ön kayıt, veri yoklamasından
-        sonra) ✅ → F3-d motor ✅ → F3-e rapor + workflow ✅ → (main'e alma, sentetik
-        prova) → F3-f gerçek dondurma, koşu ve yorum.
+        sonra) ✅ → F3-d motor ✅ → F3-e rapor + workflow ✅ → main'e alma ✅ → sentetik
+        prova ✅ → F3-e2 rapor düzeltmesi ✅ → F3-f gerçek dondurma, koşu ve yorum.
       * F3-d ✅ tamamlandı (23.12, c7432ce, belge a52f8ff; test/f3-d dalı, main'e
         alınmadı): geriye dönük test motoru, yalnız sentetik veriyle sınandı,
         gerçek veriyle koşu YOK (ilk ve tek koşu F3-f). src/backtest/engine.py
@@ -668,6 +668,23 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
         dondur PROVA, sonra koşu PROVA), prova gerçek dondurmadan ÖNCE biter.
         F3-f: gerçek dondurma → backtest/frozen.json commit (dalda test, main) →
         main'e başka push yok → GERÇEK koşu → sonuç dosyaları ve LOCK.json commit.
+      * F3-d ve F3-e main'e alındı (24.12, ileri sarma 10d5998..2bce41f; CI #70
+        yeşil). Sentetik prova (Actions, elle, PROVA): veri dondurma 42 sn, koşu
+        5 dk 52 sn, ikisi yeşil.
+      * F3-e2 (24.12, bu commit; test/f3-e2 dalı, main'e alınmadı): gerçek
+        dondurmadan önce rapor düzeltmesi; yalnız src/backtest/report.py, testler
+        ve belgeler. Hesap, hüküm, kilit, parametreler, prova_frozen.json ve kural
+        parmak izi değişmedi. PROVA raporunda başlıkta ve özetin üstünde "PROVA -
+        sentetik veri, sonuçların anlamı yok" (tür run_manifest.json'dan;
+        belirlenemez ya da TUR ile çelişirse rapor yok). "Açıkça kötü" ölçütünü
+        söyler. Okunur tablo adları (verdict.json aynen). Gümüşte "Rastgeleyi
+        yenme" uygulanmaz: neden kodda doğrulandı (engine.py:306 rastgele havuzu
+        (tür, gün) ile kurulur; evrendeki tek emtia XAG_GRAM, rastgele seçim
+        sinyalin kendisi, fark 0; report.py `stats` kesin ">" ile 0 sayar). Yeni
+        zincir testi: sıçrama, bütçe/lot düşen, ölçülemeyen, rastgele ortalaması
+        olmayan ve gümüş kesim payı sıfırdan büyükken CSV → hüküm → rapor; hata
+        bulmadı. Rapora sıçramada çıkarılan sonuç sayısı eklendi (önce yalnız n
+        görünüyordu). BACKTEST.md §3'teki gümüş tarih tahmini kaldırıldı.
       * F3-b ✅ tamamlandı (23.12, 10d5998; main'de): docs/BACKTEST.md ön kayıt, sonuç görülmeden sabitlendi;
         koşudan sonra değişiklik yalnız belgenin "Değişiklik kaydı"na tarih ve
         sebeple. Dönem (karar günü): hisse hüküm 2021-01-01..2026-11-20, bilgi

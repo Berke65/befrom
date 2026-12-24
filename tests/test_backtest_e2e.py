@@ -91,7 +91,8 @@ def test_pipeline_writes_verdict_report_and_manifest(pipeline: Path) -> None:
     assert manifest["data"]["freeze_run"]["started_utc"] == "2026-12-24T10:00:00+00:00"  # indirme zamanı
     assert manifest["data"]["files"] and manifest["data"]["bundle_sha256"] == attempt["data_sha256"]
     report = (pipeline / "rapor" / "report.md").read_text(encoding="utf-8")
-    assert report.startswith("# Geriye dönük test sonucu (F3)\n\n## Özet\n\n1. ")
+    banner = "PROVA - sentetik veri, sonuçların anlamı yok"
+    assert report.startswith(f"# {banner} · Geriye dönük test sonucu (F3)\n\n## Özet\n\n**{banner}**\n\n1. ")
     assert "Bilgi birimi çalışmadı" in report
 
 
