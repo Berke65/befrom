@@ -11,6 +11,7 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 | Faz 2A, 2B, 2C: Telegram butonları, gölge portföy ve karne, yedekleme | bitti (birkaç küçük iş açık) |
 | F3-a, F3-b, F3-c, F3-d, F3-e, F3-e2, süre sınırı: geriye dönük testin hazırlığı | bitti (main'de, sentetik prova yeşil) |
 | F3-f: gerçek veriyle tek koşu | sırada |
+| Savepoint dilimi (bilinen 1 ve 7: tek veritabanı hatası taramayı düşürmesin) | dalda tamam (test/savepoint); main'e F3-f gerçek koşusundan sonra |
 | Faz 3'ün geri kalanı (kural ağırlıkları, öğrenme), Faz 4 (panel) | bekliyor |
 
 **Sıradaki tek adım:** F3-f gerçek veri dondurma, plan 25.12.2026.
@@ -21,9 +22,10 @@ koşu (bir kez, tahmini ~1,5 saat), (5) sonucu okuyup yazmak.
 
 **Gerçek koşu bitene kadar bekleyen işler** (bu sürede main'e yalnız
 frozen.json girer; başka her değişiklik koşuyu durdurur):
-1. Veri kalitesi kaydı korumasız (savepoint'siz) yazılıyor; tek yazma hatası o
-   günkü bütün taramayı bozabilir. Öncelikli.
-2. F3-c ve F3-d'de bulunan diğer 9 bilinen sorun (Faz 3 bölümünde listeli).
+1. Savepoint dilimi (bilinen 1 ve 7) test/savepoint dalında tamam; F3-f gerçek
+   koşusu bitince main'e alınacak (önce dalda CI, sonra ileri sarma).
+2. F3-c ve F3-d'de bulunan diğer 8 bilinen sorun ve savepoint diliminde bulunan
+   aynı riskli yerler (Faz 3 bölümünde listeli; düzeltilmedi).
 3. docs/RESTORE.md'nin elle denenmesi ve Neon tablolarının gözle kontrolü.
 
 **Canlı ölçüm:** 6 sinyal, 0 resmi sonuç; ilk resmi sonuç ~31.12.2026; hedef en
@@ -756,8 +758,40 @@ az 50 resmi sonuç.
         sembol sırası yalnız ilk 5 sınırında görünür (allocate sınıf içinde
         yeniden sıralar); test_scan_freeze bunu kapsamıyordu, ayrı
         tests/test_scan_tie_boundary.py eklendi (eski kodla doğrulandı).
+      * Savepoint dilimi ✅ dalda tamam (24.12; test/savepoint; testler b382b35
+        ve 660b92b, düzeltme 2056d34 ve f7de11b, belge bu commit). MAIN'E
+        ALINMADI: F3-f gerçek koşusu bitene kadar main'e yalnız frozen.json
+        girer (kod dondurma). Bilinen 1 ve 7 düzeltildi:
+        - _remember_issues: kalite yazmaları ve engel okuması tek savepoint'te.
+          Yazılamazsa (seçenek A) o gün sinyal yine yok, "sorun bulundu"
+          uyarısı yine yazılır, errors'a kalite_kayit.
+        - _store_prices: ölçek kontrolü ve upsert tek savepoint'te; düşerse
+          fiyat_kayit, varlık ne sinyale ne rastgele havuza girer. Ölçek logu
+          savepoint kapanınca.
+        - _stocks_are_behind: okunamayan hisse sayıma girmez (stale * 2 >
+          okunabilen), errors'a gecikme.
+        - try her zaman with begin_nested()'in DIŞINDA (flush ve RELEASE
+          hataları da yakalanır). Bağlantı koptu, PendingRollbackError ya da
+          oturum is_active false: varlık varlık sürülmez, koşu failed. Zincirde
+          selection.DatabaseUnusable (veritabanını tanımaz) ile, asıl hata
+          __cause__'da.
+        - Erteleme dalı: waiting kaydına yalnız fiyat_kayit ve gecikme;
+          varsa koşu partial, healthchecks fail, slot waiting kalır.
+        - _evaluate: fiyatı yazılamayan sinyal ve kıyası yazılamayan sınıf o
+          koşuda ölçülmez (eski mumla resmi sonuç ya da yanlış kıyas yazılmaz),
+          not düşer, sonraki koşuda normal ölçülür.
+        Hatasız durumda çağrı, log ve mesaj sırası aynı (test_scan_freeze,
+        test_pipeline, test_backtest_live_equivalence değişmedi). Kural parmak
+        izi (2dabd5cc...), parametre özeti (0fc02c33...) ve prova paketi
+        (ee0c26f0...) düzeltmeden önceyle aynı. Testler: tests/test_scan_isolation.py
+        (yerel, Postgres transaction anlamını taklit eden _TxRepo),
+        tests/test_db_isolation.py (yalnız CI: tetikleyici, SELECT 1/0,
+        pg_terminate_backend). Kırmızı kanıtı: düzeltmesiz CI 660b92b 19 kırmızı.
+        Bulgu: b382b35'in CI'ı 35 kırmızı verdi; fazla 18, test_db_isolation'ın
+        alembic upgrade'i (env.py fileConfig) src logger'larını kapattığı için
+        (aşağıda 15); logger durumu artık saklanıp geri yükleniyor.
       * Bilinen, ayrı karar bekliyor (F3-c'de bulundu, DÜZELTİLMEDİ):
-        1. ÖNCELİKLİ: veri kalitesi kaydı (_remember_issues →
+        1. ✅ (dalda, savepoint dilimi; main'e F3-f sonrası) ÖNCELİKLİ: veri kalitesi kaydı (_remember_issues →
            add_quality_issue) varlık try bloğunda ama savepoint'siz. Postgres'te
            tek yazma hatası transaction'ı bozar; sonraki bütün varlıklar "puan"
            hatasıyla düşer, tarama tümden bozulabilir. Bellek testleri gösteremez.
@@ -772,7 +806,7 @@ az 50 resmi sonuç.
         6. İlk 5 kesimi bütçeden önce: ilk 5'ten birine tam adet çıkmazsa 6.
            sıradaki yerine geçmiyor, o gün daha az sinyal çıkıyor (geriye dönük
            testte DaySelection.dropped ile sayılır).
-        7. (ek) _store_prices'ın ölçek kontrolü (_note_scale_change) ve BIST
+        7. ✅ (dalda, savepoint dilimi; main'e F3-f sonrası) (ek) _store_prices'ın ölçek kontrolü (_note_scale_change) ve BIST
            gecikme kontrolündeki (_stocks_are_behind) fiyat okuması varlık
            bazında yalıtılmamış: tek varlığın okuma hatası bütün taramayı düşürür.
         8. (ek) Rastgele pozisyon stopu yuvarlanmadan saklanıyor (ör.
@@ -785,6 +819,41 @@ az 50 resmi sonuç.
         10. (F3-d) Kripto giriş fiyatı karar anından önce: karar D+1 09:00 TR,
            giriş D+1 mumunun açılışı (00:00 UTC = 03:00 TR, ~6 saat önce). Gölge
            ve testte aynı; gerçek alımda bu fiyat artık alınamaz.
+        Savepoint diliminde bulunan aynı riskli yerler (yalnız listelendi,
+        DÜZELTİLMEDİ). Postgres'te savepoint'siz bir hata transaction'ı bozar;
+        sonraki her çağrı düşer:
+        11. Zincirin okumaları (_RepoPort.candles, is_signal_blocked,
+           get_weights, has_recent_signal) varlık try'sinde ama savepoint'siz;
+           okuma hatası sonraki varlıkları "puan" hatasıyla düşürür. Bu
+           okumalarda bağlantı kopması DatabaseUnusable'a çevrilmez: zincir
+           sürer, port.holdings()'te düşer (koşu yine failed).
+        12. port.holdings() (position_values) varlık try'sinin dışında; _scan
+           kuyruğu (place_random → save_paper, scale_warnings →
+           mark_notice_once, portfolio_inconsistencies, budget_split notu)
+           try'sız: hata bütün koşuyu düşürür.
+        13. _evaluate sinyal döngüsü (get_prices, signal_candles →
+           set_signal_anchor ve _note_revision → add_quality_issue
+           [shadow.py:134], save_result, fill_deposit) sinyal başına try'da ama
+           savepoint'siz; sync_shadow ve sync_random'da hiç try yok;
+           refresh_deposit (EVDS yazması) ve follow_pending_decisions →
+           mark_reminder_sent da korumasız.
+        14. _save_signal: try savepoint'in dışında, ama girişteki flush hatası
+           SAVEPOINT kurulmadan transaction'ı bozar; hata yakalanır, oturumun
+           kullanılır olup olmadığına bakılmaz, tarama sürer ve sonra başka
+           yerde (place_random) düşer.
+        15. (test) tests/test_views.py'nin alembic upgrade'i (alembic/env.py
+           fileConfig, disable_existing_loggers) aynı süreçte src logger'larını
+           kapatır. Dosya alfabede sonda olduğu için ardından log kontrol eden
+           test yok, sorun görünmüyor; sıra değişirse ya da sonrasına yeni
+           test eklenirse caplog testleri boş log görür. test_db_isolation.py
+           logger durumunu saklayıp geri yüklüyor; test_views.py'ye
+           dokunulmadı. Canlıda ve deploy'da etkisi yok (canlı yalnız
+           ScriptDirectory okur, upgrade ayrı süreç).
+        16. Yahoo'dan kıyas fiyatı gelmezse ("Fiyat gelmedi") _evaluate eski
+           kıyas mumlarıyla ölçer: benchmark_return_pct çıkış günündeki son
+           saklı kapanışı alır, resmi sonuç yanlış kıyasla yazılabilir, sonraki
+           koşu "Sonuç düzeltildi" gönderir. Savepoint dilimi yalnız fiyat_kayit
+           (yazma hatası) için atlar, çekme hatası için değil.
       * F3-a ✅ tamamlandı (23.12, 795893c; canlıda): "Geriye dönük
         test - veri yoklaması (F3-a)" workflow'u (backtest_probe.yml, yalnız
         elle, 30 dk sınır, tahmini 6-10 dk, yalnız EVDS_API_KEY). Getiri,
