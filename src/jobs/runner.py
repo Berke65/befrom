@@ -142,6 +142,7 @@ def _dedupe(assets: list[Asset]) -> list[Asset]:
 QUALITY_STAGE = "kalite_kayit"
 PRICE_STORE_STAGE = "fiyat_kayit"
 DELAY_STAGE = "gecikme"
+WAITING_STAGES = frozenset({PRICE_STORE_STAGE, DELAY_STAGE})
 
 
 def _database_unusable(repo: Repository, exc: BaseException) -> bool:
@@ -194,19 +195,31 @@ def _store_prices(
             now=now,
         )
         if candles:
-            _note_scale_change(repo, asset, candles, issue_day)
-            repo.upsert_prices(asset.id, candles)
+            # Ölçek kaydı ve üzerine yazma birlikte: biri düşerse ikisi de geri alınır
+            # (ölçekleme kanıtı silinmez); varlık errors'a girer, zincir onu atlar.
+            try:
+                with repo.session.begin_nested():
+                    change = _note_scale_change(repo, asset, candles, issue_day)
+                    repo.upsert_prices(asset.id, candles)
+            except Exception as exc:
+                errors.append(
+                    _isolated_failure(repo, exc, asset.symbol, PRICE_STORE_STAGE, "fiyatı kaydedilemedi")
+                )
+                continue
+            if change is not None:
+                _log_scale_change(asset, change)
             continue
         if not _known_error(errors, asset.symbol):
             errors.append({"symbol": asset.symbol, "stage": "fiyat", "message": "Fiyat gelmedi"})
     return issues
 
 
-def _note_scale_change(repo: Repository, asset: Asset, candles: list, day: date) -> None:
-    """Üzerine yazmadan önce Yahoo'nun geriye dönük ölçeklemesini kaydeder (scale.py)."""
+def _note_scale_change(repo: Repository, asset: Asset, candles: list, day: date):
+    """Üzerine yazmadan önce Yahoo'nun geriye dönük ölçeklemesini kaydeder (scale.py).
+    Log, savepoint başarıyla kapanınca _log_scale_change ile yazılır."""
     change = detect_change(repo.get_prices(asset.id), candles)
     if change is None:
-        return
+        return None
     repo.add_quality_issue(
         asset_id=asset.id,
         issue_date=day,
@@ -218,6 +231,10 @@ def _note_scale_change(repo: Repository, asset: Asset, candles: list, day: date)
         },
         excluded_until=None,
     )
+    return change
+
+
+def _log_scale_change(asset: Asset, change) -> None:
     logger.info(
         "%s fiyat geçmişi %s %s (gün %s)",
         asset.symbol,
@@ -261,17 +278,31 @@ def scale_warnings(repo: Repository, day: date, asset_types: list[str]) -> list[
     return rows
 
 
-def _stocks_are_behind(repo: Repository, assets: list[Asset], now: datetime) -> bool:
+def _stocks_are_behind(
+    repo: Repository, assets: list[Asset], now: datetime, errors: list[dict]
+) -> bool:
+    """Okunabilen hisselerin yarısından çoğu bayatsa True. Okunamayan hisse sayıma
+    girmez (ne bayat ne taze); errors'a gecikme satırı düşer, zincir onu atlar."""
     stocks = [asset for asset in assets if asset_type_value(asset.asset_type) == "stock"]
     if not stocks:
         return False
     stale = 0
+    readable = 0
     for asset in stocks:
-        candles = closed_candles(repo.get_prices(asset.id), asset_type="stock", now=now)
+        try:
+            with repo.session.begin_nested():
+                prices = repo.get_prices(asset.id)
+        except Exception as exc:
+            errors.append(
+                _isolated_failure(repo, exc, asset.symbol, DELAY_STAGE, "gecikme kontrolünde okunamadı")
+            )
+            continue
+        readable += 1
+        candles = closed_candles(prices, asset_type="stock", now=now)
         issues = inspect_candles(candles, asset_type="stock", now=now)
         if any(issue.issue_type == "stale_date" for issue in issues):
             stale += 1
-    return stale * 2 > len(stocks)
+    return stale * 2 > readable
 
 
 def _scan(
@@ -293,7 +324,7 @@ def _scan(
         price_assets.extend(repo.list_benchmarks())
     price_assets = _dedupe(price_assets)
     fetched_issues = _store_prices(repo, price_assets, stats.errors, now=now)
-    if defer_bist and _stocks_are_behind(repo, trade_assets, now):
+    if defer_bist and _stocks_are_behind(repo, trade_assets, now, stats.errors):
         stats.deferred = True
         logger.info("BIST verisi geride, slot bekliyor")
         return stats
@@ -557,6 +588,12 @@ def _evaluate(
 
     if needed:
         _store_prices(repo, repo.get_by_ids(list(needed)), stats.errors, now=moment)
+    # Fiyatı bu koşuda yazılamayan varlık eski mumlarla ölçülmez: kendi fiyatı yazılamayan
+    # sinyal, kıyası yazılamayan sınıfın bütün sinyalleri (kıyas getirisi çıkış günündeki
+    # son saklı kapanışı alır, eski mumla yanlış olur). Sonraki koşuda normal ölçülür.
+    unstored = {item["symbol"] for item in stats.errors if item.get("stage") == PRICE_STORE_STAGE}
+    skipped_own: list[str] = []
+    skipped_class: dict[str, int] = {}
 
     rates = repo.list_rates(DEPOSIT_SERIES)
     raw_withholding = repo.get_setting("deposit_withholding")
@@ -568,6 +605,13 @@ def _evaluate(
     changed_intermediate = 0
     for signal in signals:
         asset_type = asset_type_value(signal.asset.asset_type)
+        if unstored:
+            if _benchmark_symbol(asset_type) in unstored:
+                skipped_class[asset_type] = skipped_class.get(asset_type, 0) + 1
+                continue
+            if signal.asset.symbol in unstored:
+                skipped_own.append(f"#{signal.id} {signal.asset.symbol}")
+                continue
         stats.reviewed += 1
         try:
             raw = [
@@ -678,6 +722,13 @@ def _evaluate(
                 {"symbol": signal.asset.symbol, "stage": "olcum", "message": redact(str(exc))[:500]}
             )
 
+    for asset_type, count in sorted(skipped_class.items()):
+        stats.notes.append(
+            f"{_benchmark_symbol(asset_type)} fiyatı kaydedilemedi: {asset_type} sınıfı bu koşuda "
+            f"ölçülmedi ({count} sinyal)"
+        )
+    if skipped_own:
+        stats.notes.append(f"fiyatı kaydedilemediği için bu koşuda ölçülmedi: {skipped_own}")
     if stats.filled_deposit:
         stats.notes.append(f"mevduat geriye doldurma: {stats.filled_deposit} sonuç")
     if stats.recalculated_fee:
@@ -1088,13 +1139,18 @@ def run(mode: str, *, slot: str | None = None, manual: bool = False) -> str:
                     )
                     if stats.deferred:
                         deferred = True
+                        # Yalnız yeni veritabanı hataları: Yahoo "fiyat" hataları bugünkü
+                        # gibi yazılmaz. Varsa koşu success görünmez, slot yine bekler.
+                        waiting_errors = [
+                            item for item in stats.errors if item.get("stage") in WAITING_STAGES
+                        ]
                         if slot:
                             repo.set_slot_status(slot, "waiting")
                         if run_log is not None:
-                            _finish(repo, run_log, "waiting", 0, 0, [])
+                            _finish(repo, run_log, "waiting", 0, 0, waiting_errors)
                         session.commit()
-                        status = "success"
-                        hc_event = None
+                        status = "partial" if waiting_errors else "success"
+                        hc_event = "fail" if waiting_errors else None
                     else:
                         scanned += stats.scanned
                         created += stats.created
