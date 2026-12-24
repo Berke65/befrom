@@ -3,6 +3,32 @@
 Kişisel, orta vadeli (1-4 hafta) yatırım fırsatı tarayıcısı. İlk 4-8 hafta
 gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 
+## Şu an neredeyiz (24.12.2026)
+
+| Bölüm | Durum |
+|---|---|
+| Faz 1, 1.5, 1.6: günlük tarama, güvenilirlik, zamanlama | bitti |
+| Faz 2A, 2B, 2C: Telegram butonları, gölge portföy ve karne, yedekleme | bitti (birkaç küçük iş açık) |
+| F3-a, F3-b, F3-c, F3-d, F3-e, F3-e2, süre sınırı: geriye dönük testin hazırlığı | bitti (main'de, sentetik prova yeşil) |
+| F3-f: gerçek veriyle tek koşu | sırada |
+| Faz 3'ün geri kalanı (kural ağırlıkları, öğrenme), Faz 4 (panel) | bekliyor |
+
+**Sıradaki tek adım:** F3-f gerçek veri dondurma, plan 25.12.2026.
+
+**F3-f'nin adımları:** (1) gerçek veriyi indirip dondurmak, (2) veri kalitesi
+özetini gözle kontrol etmek, (3) backtest/frozen.json'u kaydetmek, (4) gerçek
+koşu (bir kez, tahmini ~1,5 saat), (5) sonucu okuyup yazmak.
+
+**Gerçek koşu bitene kadar bekleyen işler** (bu sürede main'e yalnız
+frozen.json girer; başka her değişiklik koşuyu durdurur):
+1. Veri kalitesi kaydı korumasız (savepoint'siz) yazılıyor; tek yazma hatası o
+   günkü bütün taramayı bozabilir. Öncelikli.
+2. F3-c ve F3-d'de bulunan diğer 9 bilinen sorun (Faz 3 bölümünde listeli).
+3. docs/RESTORE.md'nin elle denenmesi ve Neon tablolarının gözle kontrolü.
+
+**Canlı ölçüm:** 6 sinyal, 0 resmi sonuç; ilk resmi sonuç ~31.12.2026; hedef en
+az 50 resmi sonuç.
+
 ## Temel kurallar
 - **Gerçek para kuralı:** Komisyon dahil hesapta hem rastgele portföyü hem
   net mevduatı (stopaj sonrası) yenen bir tablo görülmeden gerçek para
@@ -43,8 +69,8 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
    "Şimdi yeniden çalıştır" butonu; ~21.12 mum karşılaştırması
 5. Faz 3 geriye dönük test (öne alındı, 2B 2. turdan hemen sonra): F3-a, F3-c,
    F3-b, F3-d, F3-e ✅ (main'de, sentetik prova yeşil); F3-e2 rapor düzeltmesi ✅
-   (main'de); süre sınırı 240 dk (dalda); sıradaki bunun main'e alınması, sonra F3-f
-   (gerçek dondurma ve tek koşu)
+   (main'de); süre sınırı 240 dk ✅ (main'de, 2ed0373); sıradaki F3-f (gerçek
+   dondurma ve tek koşu, plan 25.12.2026)
 6. İzleme sürer; 4-8 hafta sonunda gerçek para kararı (Temel kurallar'daki
    gerçek para kuralına bağlı)
 7. 06.03.2027'den önce WORKER_GITHUB_TOKEN yenileme (o tarihte doluyor)
@@ -555,8 +581,8 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
         için ön kaydı bozmaz) ✅ → F3-b BACKTEST.md (ön kayıt, veri yoklamasından
         sonra) ✅ → F3-d motor ✅ → F3-e rapor + workflow ✅ → main'e alma ✅ → sentetik
         prova ✅ → F3-e2 rapor düzeltmesi ✅ → F3-f gerçek dondurma, koşu ve yorum.
-      * F3-d ✅ tamamlandı (23.12, c7432ce, belge a52f8ff; test/f3-d dalı, main'e
-        alınmadı): geriye dönük test motoru, yalnız sentetik veriyle sınandı,
+      * F3-d ✅ tamamlandı (23.12, c7432ce, belge a52f8ff; test/f3-d dalı; 24.12'de
+        main'e alındı): geriye dönük test motoru, yalnız sentetik veriyle sınandı,
         gerçek veriyle koşu YOK (ilk ve tek koşu F3-f). src/backtest/engine.py
         (birimler, bellek SelectionPort'u, Engine.decide/run_decisions/measure,
         gümüş karşı-olgusu), positions.py (measure_horizon sarmalayıcısı, %0
@@ -618,8 +644,8 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
         bin ≈ 34 dk + ≤ 7,5 dk; kripto ~17 bin ≈ 3 dk + ~1,5 dk. Tek çekirdekte
         ~80 dk; F3-e önerisi: tek iş, 2 süreç ((BIST hüküm + kripto) | BIST
         bilgi), 120 dk sınır, hüküm çıktısı önce yazılır; ~45-60 dk.
-      * F3-e ✅ tamamlandı (24.12, d30f848 kod, bu commit belge; test/f3-e dalı,
-        main'e alınmadı): veri dondurma, hüküm, rapor ve iki elle workflow. Yalnız
+      * F3-e ✅ tamamlandı (24.12, d30f848 kod, 2bce41f belge; test/f3-e dalı;
+        24.12'de main'e alındı): veri dondurma, hüküm, rapor ve iki elle workflow. Yalnız
         sentetik veriyle sınandı; gerçek veri İNDİRİLMEDİ, gerçek koşu YOK.
         BACKTEST.md koşudan önce değişti (Değişiklik kaydı 24.12): kesim 2026-12-22
         (bütün seriler, tam geçmiş), bootstrap ortalama tanımı ve doğrusal yüzdelik,
@@ -664,15 +690,16 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
         Actions dakikası tahmini: prova dondurma ~2, prova koşu ~10 (4 iş),
         gerçek dondurma ~5, gerçek koşu ~90 (duvar ~86: guard ~3, hukum ~36,
         bilgi ~45, rapor ~2; runner 1,5 kat yavaşsa ~135). Her iş 120 dk altında.
-        Sırada: F3-d ve F3-e'nin main'e ileri sarılması (workflow_dispatch yalnız
-        main'deki dosyayı görür; kullanıcı onayıyla), sentetik prova (önce veri
-        dondur PROVA, sonra koşu PROVA), prova gerçek dondurmadan ÖNCE biter.
+        Sırada (o günkü kayıt; ikisi de 24.12'de yapıldı): F3-d ve F3-e'nin main'e
+        ileri sarılması (workflow_dispatch yalnız main'deki dosyayı görür;
+        kullanıcı onayıyla), sentetik prova (önce veri dondur PROVA, sonra koşu
+        PROVA), prova gerçek dondurmadan ÖNCE biter.
         F3-f: gerçek dondurma → backtest/frozen.json commit (dalda test, main) →
         main'e başka push yok → GERÇEK koşu → sonuç dosyaları ve LOCK.json commit.
       * F3-d ve F3-e main'e alındı (24.12, ileri sarma 10d5998..2bce41f; CI #70
         yeşil). Sentetik prova (Actions, elle, PROVA): veri dondurma 42 sn, koşu
         5 dk 52 sn, ikisi yeşil.
-      * F3-e2 (24.12, bu commit; test/f3-e2 dalı, main'e alınmadı): gerçek
+      * F3-e2 ✅ (24.12, 10ce9d8; test/f3-e2 dalı; 24.12'de main'e alındı): gerçek
         dondurmadan önce rapor düzeltmesi; yalnız src/backtest/report.py, testler
         ve belgeler. Hesap, hüküm, kilit, parametreler, prova_frozen.json ve kural
         parmak izi değişmedi. PROVA raporunda başlıkta ve özetin üstünde "PROVA -
@@ -686,16 +713,16 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
         olmayan ve gümüş kesim payı sıfırdan büyükken CSV → hüküm → rapor; hata
         bulmadı. Rapora sıçramada çıkarılan sonuç sayısı eklendi (önce yalnız n
         görünüyordu). BACKTEST.md §3'teki gümüş tarih tahmini kaldırıldı.
-      * F3-f süre sınırı (24.12, bu commit; test/f3-f-timeout dalı, main'e
-        alınmadı): backtest_run.yml'de hukum ve bilgi timeout-minutes 120 → 240
+      * F3-f süre sınırı ✅ (24.12, 2ed0373; test/f3-f-timeout dalı; 24.12'de
+        main'e alındı): backtest_run.yml'de hukum ve bilgi timeout-minutes 120 → 240
         (guard, rapor 15). Gerçek dondurmadan ve gerçek veri görülmeden önce;
         neden: ~36/~45 dk tahmini yerel sentetik ölçümden büyütüldü, Actions'ta
         gerçek boyutta ölçülmedi ve dondurmadan sonra workflow değiştirilemez (kod
         dondurma, lock.py FREEZE_ALLOWED/FIX_ALLOWED). Kural, parametre, tohum,
         ölçüm değişmedi; parametre özeti ve kural parmak izi aynı. Yukarıdaki
         "120 dk sınır" ve "Her iş 120 dk altında" notları o tarihteki kayıttır.
-        Sırada: bu dalın main'e alınması, sonra gerçek dondurma (main HEAD bu
-        commit olur; freeze_commit o olacak).
+        Sırada (o günkü kayıt): bu dalın main'e alınması (yapıldı, 24.12), sonra
+        gerçek dondurma (freeze_commit, dondurma anındaki main HEAD olur).
       * F3-b ✅ tamamlandı (23.12, 10d5998; main'de): docs/BACKTEST.md ön kayıt, sonuç görülmeden sabitlendi;
         koşudan sonra değişiklik yalnız belgenin "Değişiklik kaydı"na tarih ve
         sebeple. Dönem (karar günü): hisse hüküm 2021-01-01..2026-11-20, bilgi
