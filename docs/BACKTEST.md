@@ -62,6 +62,16 @@ parametre arama ve ayar yok.
   dönemi yalnız bilgi amaçlı raporlanır.
 - Son karar günü 2026-11-20: hissede 20 seanslık, kriptoda 30 günlük ufuk
   veri indirme gününden önce tamamlanır.
+- **Veri kesimi** (24.12.2026, F3-e, koşudan önce eklendi): bütün seriler
+  (hisse, XU100, SI=F, USDTRY=X, kripto) ve mevduat **2026-12-22 dahil** kesilir;
+  başlangıç tam geçmiş (Yahoo `period="max"`, Binance en eski mum, EVDS
+  2000'den). Kesimden sonraki mumlar atılır; indirme günü değişse de kapsam
+  aynı kalır. Gerçek dondurma, XU100 ve BTC/TRY'de kesimden en az 2 gün sonraki
+  mumu görmeden paket yazmaz (kesim mumları kesinleşmiş olsun). Son karar
+  gününün ufku kesim içinde tamamlanmalı: hissede 20. seans 2026-12-18,
+  kriptoda 2026-12-20, gram gümüşte 20. mum (ABD tatiline göre en geç ~12-21);
+  tamamlanmazsa paket yazılmaz. Fazladan mumlar ölçümü değiştirmez (ölçüm
+  ufukta durur); testle gösterildi (tests/test_backtest_e2e.py).
 - **Tarama anı** (23.12.2026, koşudan önce eklendi):
   - hisse ve gümüş: D günü 18:30 TR (canlı BIST taraması), tek taramada
     birlikte; en fazla 5 sinyal ve bütçe canlıdaki gibi ortak.
@@ -116,6 +126,14 @@ olmayanlar.
 - İki kümeleme birlikte hesaplanır: karar gününün ISO haftası ve takvim ayı.
   Her tekrarda kümeler yerine konarak çekilir, ölçütün ortalaması alınır.
 - Hüküm her ölçüt için **daha geniş olan aralıkla** verilir.
+- Netleştirme (24.12.2026, F3-e, koşudan önce): bir tekrarın değeri çekilen
+  kümelerdeki **bütün gözlemlerin ortalamasıdır** (büyük küme daha ağır);
+  yüzdelik doğrusal (`numpy.percentile`, `method="linear"`). Hafta = ISO yılı ve
+  ISO haftası, ay = takvim yılı ve ayı. Her bootstrap hesabı (sınıf, ölçüt,
+  kümeleme, duyarlılık) kendi `default_rng(20261224)` üretecini kurar; sonuç
+  hesaplama sırasından bağımsızdır. Platformdan bağımsız sonuç için değerler 10
+  ondalık hanede tam sayıya çevrilip toplanır. Hüküm yuvarlanmamış sınırlarla
+  verilir; dosyaya 6 haneyle yazılır. Aralıklar eşit genişlikteyse haftalık.
 - Tek ortalama hüküm için kullanılmaz. Aynı günlerde çıkan sinyaller bağımsız
   değildir, tutma süreleri üst üste biner.
 
@@ -157,10 +175,25 @@ günler, hisse sinyali çıkan günlerin %5'ini AŞARSA hisse hükmü "kararsız
 
 Kural bazında başarı gösterilmez.
 
+**Netleştirme** (24.12.2026, F3-e, koşudan önce): resmi sonuç = hüküm
+dönemindeki ölçülebilir sinyal. 50 ve yıl başına 10 sayımı resmi sonuçla yapılır
+(metin aynen). Rastgele ortalaması olmayan sinyal (o gün ölçülebilir rastgele
+tekrar yok) rastgele ölçütünden düşer; düşen sayısı ve rastgele ölçütünün n'i
+raporda görünür. Bir yılın "rastgele ölçütü ortalaması" o yılın rastgele
+ortalaması olan sinyallerinden hesaplanır; hiç yoksa pozitif sayılmaz. Yıl =
+karar gününün yılı. Gümüş payı kesin karşılaştırılır (değişen gün × 100 >
+5 × hisse sinyal günü).
+
 ## 8. Duyarlılık
 
 Hepsi raporlanır. Ana hükümden farklı bir hüküm veren duyarlılık olursa
 sınıfın hükmü **"kararsız"** olur. "Yetersiz" hükmü duyarlılıktan etkilenmez.
+Netleştirme (24.12.2026, F3-e, koşudan önce): "yetersiz" ana hükmü kasteder.
+Ana hüküm yetersiz değilken bir duyarlılık "yetersiz" verirse (ör. sıçrama
+çıkarılınca 50'nin altına düşerse) bu da farklı hükümdür, sınıf "kararsız"
+olur. Duyarlılık hükmü aynı sırayla (§7 adım 1-4, mevduat kuralı) ve kalan
+sinyallerle verilir; gümüş kuralı ana hükümden sonra uygulanır. Duyarlılık 2
+yalnız hissede; kriptoda yok.
 
 1. **Stopaj:** ana hesap %17,5; ayrıca %0. Geçmişte oran değişti; %0,
    mevduatı en yüksek gösterdiği için sistemin en aleyhine olan durum.
@@ -172,6 +205,9 @@ sınıfın hükmü **"kararsız"** olur. "Yetersiz" hükmü duyarlılıktan etki
    günü kapanışına olan değişim DAHİL, çıkış günü dahil, ardışık kapanışlar
    arası |değişim|. Tam %10,5 kalır, üstü çıkar. Rastgeleden çıkarma her
    tekrarda pozisyon bazında yapılır.
+   (24.12.2026, F3-e: kodda doğrulandı, değer mutlak; aşağı yönlü −%11 de
+   çıkar. src/backtest/positions.py `_max_close_change`, testi
+   tests/test_backtest_engine.py `test_jump_down_is_absolute`.)
 
 ## 9. Rapor
 
@@ -266,6 +302,11 @@ Alınamayan varlık yok.
 - **Veri tek indirme anından:** Yahoo'nun geriye dönük ölçeklemesi kendi içinde
   tutarlı. Canlı fiyat geçmişiyle karıştırılmaz. İndirme zamanı ve dosya
   özetleri manifest'e yazılır.
+- **Kesim kapsamı sabitler, değerleri sabitlemez** (24.12.2026, F3-e, koşudan
+  önce eklendi): Yahoo `auto_adjust` sonradan gelen temettü ve bedelsizde eski
+  fiyatları yeniden ölçekler; iki farklı günde indirilen paket aynı tarihleri
+  ama farklı fiyatları taşıyabilir. Tek güvence donmuş paket (artifact) ve
+  repodaki özetleri (backtest/frozen.json).
 
 ## 12. Sonuca göre ne yapılacak
 
@@ -287,6 +328,59 @@ Alınamayan varlık yok.
 - Sonuç görüldükten sonra yeniden koşulmaz; parametre, tohum, dönem ya da kod
   değiştirilerek tekrar yapılmaz.
 
+(24.12.2026, F3-e, koşudan önce eklendi; uygulama src/backtest/lock.py,
+.github/workflows/backtest_freeze.yml ve backtest_run.yml)
+- **İki elle workflow:** "veri dondur" gerçek veriyi indirir, keser, kalite
+  özeti ve dosya özetleriyle artifact yapar; sinyal ya da getiri hesaplamaz.
+  "Koşu" yalnız o donmuş veriyle, ağsız çalışır. İkisinin de varsayılanı PROVA
+  (sentetik veri; gerçek veriye erişmez). Gerçek için onay metni: dondurmada
+  `GERCEK DONDURMA`, koşuda `GERCEK KOSU <freeze_run_id>`. Koşu adı PROVA,
+  GERÇEK ya da RAPOR; adı "PROVA - " ya da "RAPOR - " ile başlamayan (türü
+  belirlenemeyen) her koşu gerçek sayılır. Prova koşuları kilide girmez.
+- **Donmuş veri:** dondurma koşusunun numarası ve dosya özetleri koşudan önce
+  backtest/frozen.json olarak commit edilir. Koşu özetleri bununla karşılaştırır;
+  uyuşmazlık ya da eksik veri varsa hesap başlamadan durur. Doğrulamada duran
+  koşu deneme sayılmaz. Artifact 90 gün saklanır; doğrulanmış bir denemeden
+  sonra süresi dolarsa DUR, otomatik yol yok, karar kullanıcıda.
+- **Kod dondurma:** dondurma commit'inden koşuya yalnız backtest/frozen.json
+  değişebilir (aşağıdaki kayıtlı istisna hariç); başka dosya değiştiyse koşu
+  durur. Gerçek dondurmadan koşu bitene kadar main'e frozen.json commit'i
+  dışında push yapılmaz.
+- **Hüküm üretilmiş sayılır:** prova olmayan bir koşunun herhangi bir
+  denemesinde "hukum" işi başarılı, YA DA o koşuda `backtest-hukum-` ile
+  başlayan bir artifact var (iş sonradan düşmüş ya da artifact'ın süresi dolmuş
+  olsa da). Bundan sonra hesap yapan gerçek koşu reddedilir. Durum
+  belirlenemezse (API hatası, eksik sayfa, okunamayan deneme kaydı) RET.
+  Hüküm artifact'ı hukum işinin son adımıdır.
+- **Teknik hata:** hüküm artifact'ı yüklenmeden önceki her düşüş (çökme, zaman
+  aşımı, iptal, runner hatası, artifact indirme hatası). Hukum düşerse sinyal,
+  getiri ya da ara sonuç hiçbir log ya da artifact'a yazılmaz; hata yalnız
+  sınıf ve konumla görünür.
+- **Her gerçek denemede** veri özeti ve parametre özeti ilk doğrulanmış
+  denemeyle aynı olmalı; farklıysa RET (yeni dondurmaya geçilemez).
+- **Kod hatası istisnası:** hiçbir sonuç görülmediyse, yalnız çökmeyi gideren
+  düzeltme yeni commit'le yapılabilir. Donmuş veri, parametreler, tohumlar ve
+  kurallar aynı kalır; gerekçe ve düşen koşunun numarası repoya kaydedilir
+  (backtest/fixes.json; koşudan sonra bu bölüme aktarılır). Kilit yeni commit'i
+  yalnız bu kayıt varsa kabul eder. Denetim: kayıttaki her düşen koşu API'de
+  gerçek, kayıttaki commit'li ve hüküm üretmemiş olmalı; ilk denemenin
+  commit'inden bugüne değişen dosyalar yalnız src/backtest/**, tests/** ve
+  backtest/fixes.json olabilir (canlı koddan gelen çökmede DUR, karar
+  kullanıcıda); veri ve parametre özeti ve sabit sentetik paketle hesaplanan
+  kural parmak izi ilk denemeyle aynı olmalı.
+- **Hüküm yazıldıktan sonra rapor düşerse:** önce aynı koşuda "Re-run failed
+  jobs" (hesap tekrarlanmaz). Rapor kodunda hata varsa RAPOR koşusu: hesap yok,
+  kaynak koşunun hükmü CSV'lerden yeniden hesaplanır ve kayıtlı verdict.json
+  ile bayt bayt aynı değilse durur. Kaynak koşunun commit'inden bu yana yalnız
+  src/backtest/report.py ve tests/** değişebilir; hükümden sonra eklenen sonuç
+  dosyaları, backtest/LOCK.json ve belgeler serbest.
+- **Bilgi birimi** hükümden sonra, yalnız hukum başarılıysa koşar; teknik
+  hatada yalnız aynı koşuda ve aynı commit'le tekrarlanır. Rapor, bilgi
+  düşse de hukum başarılıysa çalışır.
+- F3-f sonunda report.md, verdict.json, manifest ve signals.csv dosyaları ile
+  backtest/LOCK.json repoya commit edilir (artifact 90 günde silinince denetim
+  izi kalsın).
+
 ## Değişiklik kaydı
 
 - 23.12.2026: ilk sürüm (ön kayıt, koşudan önce).
@@ -303,3 +397,24 @@ Alınamayan varlık yok.
   6. Kripto giriş saati (§11): giriş karardan ~6 saat önce; bilinen yanlılık,
      ölçüm değişmedi.
   7. Tek koşu kuralı (§13).
+- 24.12.2026 (F3-e, koşudan önce; hiçbir sonuç görülmedi, gerçek veri
+  indirilmedi):
+  1. Veri kesimi (§3): bütün seriler ve mevduat 2026-12-22 dahil, başlangıç tam
+     geçmiş (kullanıcı kararı). Gerekçe: indirme günü değişse de kapsam aynı.
+  2. Bootstrap (§6): tekrar değeri çekilen kümelerdeki bütün gözlemlerin
+     ortalaması, doğrusal yüzdelik (kullanıcı kararı); her hesap kendi
+     üretecini aynı tohumla kurar; 10 hane tam sayı toplamı; hüküm
+     yuvarlanmamış sınırla.
+  3. Duyarlılık (§8): "yetersiz" veren duyarlılık da farklı hükümdür →
+     kararsız (kullanıcı kararı; metinle uyumlu okuma).
+  4. Resmi sonuç ve sayımlar (§7): 50 ve 10 ölçülebilir sinyalle (metin aynen;
+     kullanıcı "rastgele n" önerisinden metin lehine döndü); rastgele
+     ortalaması olmayan rastgele ölçütünden düşer, raporda sayılır; yıl =
+     karar günü.
+  5. Sıçrama ölçüsünün mutlak değer olduğu kodda doğrulandı (§8.2); değişiklik
+     yok, yalnız not ve test.
+  6. Kesim/ölçekleme yanlılığı (§11).
+  7. §13 eklemeleri: iki workflow, prova/gerçek ayrımı, donmuş veri ve 90 gün,
+     kod dondurma ve push yasağı, hüküm tespiti, teknik hata tanımı, veri ve
+     parametre özeti kuralı, kod hatası istisnası, rapor ve bilgi tekrarı,
+     F3-f sonunda repoya alınacak dosyalar.

@@ -41,7 +41,9 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
    "; net getiri sıfırın altında"; resmi sonuç metni aynen, hesap ve kayıt
    değişmedi; tests/test_outcome_message.py) → fikir: Telegram
    "Şimdi yeniden çalıştır" butonu; ~21.12 mum karşılaştırması
-5. Faz 3 geriye dönük test (öne alındı, 2B 2. turdan hemen sonra)
+5. Faz 3 geriye dönük test (öne alındı, 2B 2. turdan hemen sonra): F3-a, F3-c,
+   F3-b, F3-d, F3-e ✅; sıradaki F3-d+F3-e'nin main'e alınması (kullanıcı onayıyla),
+   sentetik prova, sonra F3-f (gerçek dondurma ve tek koşu)
 6. İzleme sürer; 4-8 hafta sonunda gerçek para kararı (Temel kurallar'daki
    gerçek para kuralına bağlı)
 7. 06.03.2027'den önce WORKER_GITHUB_TOKEN yenileme (o tarihte doluyor)
@@ -550,8 +552,9 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
       * Dilim sırası (23.12'de değişti): F3-a veri yoklaması ✅ → F3-c gün
         seçimini saf fonksiyona ayırma (canlı davranış aynı; sonuç üretmediği
         için ön kaydı bozmaz) ✅ → F3-b BACKTEST.md (ön kayıt, veri yoklamasından
-        sonra) ✅ → F3-d motor ✅ → F3-e rapor + workflow → F3-f koşu ve yorum.
-      * F3-d ✅ tamamlandı (23.12, bu commit; test/f3-d dalı, main'e
+        sonra) ✅ → F3-d motor ✅ → F3-e rapor + workflow ✅ → (main'e alma, sentetik
+        prova) → F3-f gerçek dondurma, koşu ve yorum.
+      * F3-d ✅ tamamlandı (23.12, c7432ce, belge a52f8ff; test/f3-d dalı, main'e
         alınmadı): geriye dönük test motoru, yalnız sentetik veriyle sınandı,
         gerçek veriyle koşu YOK (ilk ve tek koşu F3-f). src/backtest/engine.py
         (birimler, bellek SelectionPort'u, Engine.decide/run_decisions/measure,
@@ -614,6 +617,57 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
         bin ≈ 34 dk + ≤ 7,5 dk; kripto ~17 bin ≈ 3 dk + ~1,5 dk. Tek çekirdekte
         ~80 dk; F3-e önerisi: tek iş, 2 süreç ((BIST hüküm + kripto) | BIST
         bilgi), 120 dk sınır, hüküm çıktısı önce yazılır; ~45-60 dk.
+      * F3-e ✅ tamamlandı (24.12, d30f848 kod, bu commit belge; test/f3-e dalı,
+        main'e alınmadı): veri dondurma, hüküm, rapor ve iki elle workflow. Yalnız
+        sentetik veriyle sınandı; gerçek veri İNDİRİLMEDİ, gerçek koşu YOK.
+        BACKTEST.md koşudan önce değişti (Değişiklik kaydı 24.12): kesim 2026-12-22
+        (bütün seriler, tam geçmiş), bootstrap ortalama tanımı ve doğrusal yüzdelik,
+        yetersiz veren duyarlılık → kararsız, 50/10 sayımı ölçülebilir sinyalle
+        (metin aynen; rastgele n ve düşen sayısı raporda), §13 eklemeleri (kilit,
+        kod dondurma, kod hatası istisnası, teknik hata, rapor/bilgi tekrarı),
+        §11'e kesim/ölçekleme yanlılığı.
+        Kod (src/backtest/): bootstrap.py, verdict.py, report.py; freeze.py,
+        bundle.py, synth.py (prova paketi tam sayılı; özeti
+        backtest/prova_frozen.json, kural parmak izi dahil); lock.py, github.py,
+        wf.py; safety.py, run.py. Workflow'lar: backtest_freeze.yml ("veri
+        dondur") ve backtest_run.yml ("koşu"); ikisi de yalnız elle, varsayılan
+        PROVA; gerçek onay `GERCEK DONDURMA` / `GERCEK KOSU <freeze_run_id>`;
+        koşu adı PROVA / GERÇEK / RAPOR, türü belirlenemeyen gerçek sayılır.
+        Koşuda hiç secret yok (yetki contents:read + actions:read), dondurmada
+        yalnız gerçek adımda EVDS_API_KEY; DATABASE_URL hiçbirinde yok. İşler:
+        guard → hukum (hüküm artifact'ı son adım) → bilgi (yalnız hukum başarılıysa)
+        → rapor (hukum başarılıysa, bilgi düşse de). Artifact adları
+        `<önek>-<iş>-a<run_attempt>`, saklama 90 gün. Hesap komutları ağsız ve fd
+        düzeyinde sessiz: hata yalnız "HATA: Sınıf · dosya:satır (fonksiyon)".
+        Testler (yeni): test_backtest_bootstrap (bilinen örnekler: {0},{1} → [0,1];
+        [0,0,0],[1] → medyan ¼, döngü eşitliği), test_backtest_verdict (her hüküm
+        sentetik signals.csv ile, sınırlar: 49/50, aralık tam 0, 9/10 sonuçlu yıl,
+        yarı yıl, mevduat 49, %10,5 ve −%11, gümüş tam %5), test_backtest_report,
+        test_backtest_freeze, test_backtest_lock, test_backtest_codefreeze (geçici
+        git deposu), test_backtest_leak (alt süreç, numpy/pandas uyarıları,
+        paralel iş; mutasyonla doğrulandı: fd yönlendirmesi kapatılınca kırmızı),
+        test_backtest_e2e (sentetik uçtan uca; son ufuktan sonraki fazladan mumlar
+        çıktıları bayt bayt değiştirmiyor; parmak izi her platformda aynı),
+        test_workflow_backtest; test_backtest_engine'e aşağı yönlü sıçrama.
+        Bulgular: (1) sıçrama ölçüsü kodda mutlak (positions.py
+        `_max_close_change`, satır 99), BACKTEST.md ile uyumlu. (2) F3-d
+        output.py birim manifest.json'unu Windows'ta CRLF yazıyordu (Linux'ta LF);
+        platformdan bağımsız parmak izi için LF'ye çevrildi, Linux çıktısı
+        değişmedi. (3) §9 manifest'te "veri indirme zamanı ve dosya özetleri"
+        istiyordu; run_manifest.json'a donmuş paketten eklendi.
+        CI süresi: yeni testler tek koşuda yerelde (Windows) ~61 sn; CI'da 3 koşu →
+        ~3 dk ek (planda 2-2,5 dk denmişti; spawn süreçleri ve uçtan uca testler
+        tahminden yavaş). Yerelde tam takım 577 geçti, 54 atlandı (24 views + 15
+        worker_sql: yerelde TEST_DATABASE_URL yok; 15 bilinen cevap ağır deneme:
+        BACKTEST_HEAVY yok).
+        Actions dakikası tahmini: prova dondurma ~2, prova koşu ~10 (4 iş),
+        gerçek dondurma ~5, gerçek koşu ~90 (duvar ~86: guard ~3, hukum ~36,
+        bilgi ~45, rapor ~2; runner 1,5 kat yavaşsa ~135). Her iş 120 dk altında.
+        Sırada: F3-d ve F3-e'nin main'e ileri sarılması (workflow_dispatch yalnız
+        main'deki dosyayı görür; kullanıcı onayıyla), sentetik prova (önce veri
+        dondur PROVA, sonra koşu PROVA), prova gerçek dondurmadan ÖNCE biter.
+        F3-f: gerçek dondurma → backtest/frozen.json commit (dalda test, main) →
+        main'e başka push yok → GERÇEK koşu → sonuç dosyaları ve LOCK.json commit.
       * F3-b ✅ tamamlandı (23.12, 10d5998; main'de): docs/BACKTEST.md ön kayıt, sonuç görülmeden sabitlendi;
         koşudan sonra değişiklik yalnız belgenin "Değişiklik kaydı"na tarih ve
         sebeple. Dönem (karar günü): hisse hüküm 2021-01-01..2026-11-20, bilgi
@@ -714,7 +768,8 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
      elle / çağrıyla) koşar: Postgres, normal/+30/+400 gün, ruff, vitest, tsc.
      ci.yml hiçbir secret kullanmaz, veritabanı runner içindeki geçici
      Postgres. Canlıya dokunan workflow'lar (deploy_worker, scan, backup,
-     backtest_probe, diagnose_sources) dal push'unda koşmaz; zamanlı işler ve
+     backtest_probe, diagnose_sources) ve geriye dönük test workflow'ları
+     (backtest_freeze, backtest_run; yalnız elle) dal push'unda koşmaz; zamanlı işler ve
      Worker tetikleri main'den çalışır (tests/test_workflow_triggers.py).
      Sınır: GitHub dal push'unda da repo secret'larını workflow'lara açar;
      güvence "dal koşusu secret kullanmıyor" kuralı ve testi. Secret'ları
@@ -731,6 +786,9 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
      (ON CONFLICT DO UPDATE, silme yok), Worker yayını, setWebhook (aynı adres
      ve secret): hepsi tekrar çalıştırılabilir.
   4. Doğrudan main'e push istisnadır; o durumda verify tam testi koşar.
+  5. Geriye dönük test (F3-f): gerçek veri dondurmadan koşu bitene kadar main'e
+     backtest/frozen.json commit'i dışında push YAPILMAZ (kod dondurma; koşu
+     başka değişiklik görürse durur, docs/BACKTEST.md §13).
   Tahmini kullanım: dilim başına ~7 dk (dal testi ~4, gate ~1, deploy ~2;
   eskiden ~10), ayda ~30 push ile ~210 dk; zamanlı işler ~480 dk; toplam
   ~700 dk/ay (ücretsiz 2.000 dk). Kesin rakam Settings → Billing → Usage.
