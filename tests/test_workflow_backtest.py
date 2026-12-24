@@ -159,7 +159,7 @@ def test_hukum_artifact_prefix_matches_the_lock() -> None:
 def test_timeouts_and_full_history_checkout() -> None:
     jobs = _load(RUN)["jobs"]
     assert {name: job["timeout-minutes"] for name, job in jobs.items()} == {
-        "guard": 15, "hukum": 120, "bilgi": 120, "rapor": 15}
+        "guard": 15, "hukum": 240, "bilgi": 240, "rapor": 15}
     for job in jobs.values():
         assert job["steps"][0]["with"]["fetch-depth"] == 0
     assert _load(FREEZE)["jobs"]["freeze"]["timeout-minutes"] == 30

@@ -43,7 +43,8 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
    "Şimdi yeniden çalıştır" butonu; ~21.12 mum karşılaştırması
 5. Faz 3 geriye dönük test (öne alındı, 2B 2. turdan hemen sonra): F3-a, F3-c,
    F3-b, F3-d, F3-e ✅ (main'de, sentetik prova yeşil); F3-e2 rapor düzeltmesi ✅
-   (dalda); sıradaki F3-e2'nin main'e alınması, sonra F3-f (gerçek dondurma ve tek koşu)
+   (main'de); süre sınırı 240 dk (dalda); sıradaki bunun main'e alınması, sonra F3-f
+   (gerçek dondurma ve tek koşu)
 6. İzleme sürer; 4-8 hafta sonunda gerçek para kararı (Temel kurallar'daki
    gerçek para kuralına bağlı)
 7. 06.03.2027'den önce WORKER_GITHUB_TOKEN yenileme (o tarihte doluyor)
@@ -685,6 +686,16 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
         olmayan ve gümüş kesim payı sıfırdan büyükken CSV → hüküm → rapor; hata
         bulmadı. Rapora sıçramada çıkarılan sonuç sayısı eklendi (önce yalnız n
         görünüyordu). BACKTEST.md §3'teki gümüş tarih tahmini kaldırıldı.
+      * F3-f süre sınırı (24.12, bu commit; test/f3-f-timeout dalı, main'e
+        alınmadı): backtest_run.yml'de hukum ve bilgi timeout-minutes 120 → 240
+        (guard, rapor 15). Gerçek dondurmadan ve gerçek veri görülmeden önce;
+        neden: ~36/~45 dk tahmini yerel sentetik ölçümden büyütüldü, Actions'ta
+        gerçek boyutta ölçülmedi ve dondurmadan sonra workflow değiştirilemez (kod
+        dondurma, lock.py FREEZE_ALLOWED/FIX_ALLOWED). Kural, parametre, tohum,
+        ölçüm değişmedi; parametre özeti ve kural parmak izi aynı. Yukarıdaki
+        "120 dk sınır" ve "Her iş 120 dk altında" notları o tarihteki kayıttır.
+        Sırada: bu dalın main'e alınması, sonra gerçek dondurma (main HEAD bu
+        commit olur; freeze_commit o olacak).
       * F3-b ✅ tamamlandı (23.12, 10d5998; main'de): docs/BACKTEST.md ön kayıt, sonuç görülmeden sabitlendi;
         koşudan sonra değişiklik yalnız belgenin "Değişiklik kaydı"na tarih ve
         sebeple. Dönem (karar günü): hisse hüküm 2021-01-01..2026-11-20, bilgi

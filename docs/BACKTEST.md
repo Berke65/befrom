@@ -430,3 +430,9 @@ Alınamayan varlık yok.
      da ikisi). Tablolarda okunur Türkçe adlar (verdict.json aynen). Gümüş
      tablolarında "Rastgeleyi yenme" = "uygulanmaz" (§7: tek varlık, rastgele
      havuzu yok). Sıçrama duyarlılığında çıkarılan sonuç sayısı yazılır.
+- 24.12.2026 (F3-f öncesi; gerçek dondurmadan ve gerçek veri görülmeden önce):
+  koşu workflow'unda hukum ve bilgi işlerinin süre sınırı 120'den 240 dakikaya
+  yükseltildi (guard ve rapor 15 dakika kaldı). Gerekçe: süre tahmini yerel
+  sentetik ölçümden büyütüldü, Actions'ta gerçek boyutta ölçülmedi; dondurmadan
+  sonra kod dondurma workflow değişikliğine izin vermez. Kural, parametre, tohum
+  ve ölçüm değişmedi; parametre özeti ve kural parmak izi aynı.

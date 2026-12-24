@@ -9,6 +9,7 @@ run-name: ${{ inputs.tur == 'gercek' && 'GERÇEK' || inputs.tur == 'rapor' && 'R
 # Hiçbir secret ve veritabanı adresi verilmez; koşu ağsızdır (src/backtest/run.py).
 # Sıra: guard → hukum (hüküm, artifact son adım) → bilgi (yalnız hukum başarılıysa) → rapor.
 # Tahmini süre (gerçek): guard ~3, hukum ~36, bilgi ~45, rapor ~2 dk; duvar ~86 dk, ~90 Actions dk.
+# Süre sınırı: guard ve rapor 15, hukum ve bilgi 240 dk (24.12.2026, gerçek dondurmadan önce).
 
 on:
   workflow_dispatch:
@@ -106,7 +107,7 @@ jobs:
     needs: guard
     if: inputs.tur != 'rapor'
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v7
         with:
@@ -172,7 +173,7 @@ jobs:
     needs: hukum
     if: needs.hukum.result == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v7
         with:
