@@ -12,6 +12,7 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 | F3-a, F3-b, F3-c, F3-d, F3-e, F3-e2, süre sınırı: geriye dönük testin hazırlığı | bitti (main'de, sentetik prova yeşil) |
 | F3-f: gerçek veriyle tek koşu | sırada |
 | Savepoint dilimi (bilinen 1 ve 7: tek veritabanı hatası taramayı düşürmesin) | dalda tamam (test/savepoint); main'e F3-f gerçek koşusundan sonra |
+| Geç giriş ("Şu an ne alabilirim?", /firsat, Geç aldım) | plan hazır (G0, 26.12), dal test/gec-giris; main'e F3-f + savepoint sonrası |
 | Faz 3'ün geri kalanı (kural ağırlıkları, öğrenme), Faz 4 (panel) | bekliyor |
 
 **Sıradaki tek adım:** F3-f gerçek veri dondurma, plan 25.12.2026.
@@ -78,6 +79,26 @@ az 50 resmi sonuç.
 7. 06.03.2027'den önce WORKER_GITHUB_TOKEN yenileme (o tarihte doluyor)
 8. Ocak 2027 başı: mevduat stopaj oranı kontrolü
    (settings.deposit_withholding, şu an %17,5)
+9. Geç giriş özelliği (plan: docs/GEC_GIRIS_PLAN.md, dal test/gec-giris,
+   test/savepoint üzerinden). Hiçbir yayın main'e F3-f gerçek koşusu bitip
+   savepoint alınmadan girmez.
+   - İlke: asıl sinyalin girişi, resmi sonucu, karnesi ve rastgele kıyası
+     değişmez; puanlama, eşik, 10 gün tekrar kuralı, src/backtest, parametre
+     özeti ve kural parmak izi değişmez. Hesap tek yerde (Python, Actions);
+     Worker yalnız tetikler.
+   - Durumlar: ALINABİLİR / KAÇTI (güncel > ilk giriş + 1 ATR ya da > 10 seans,
+     kripto > 15 gün) / BOZULDU (stop görüldü, stopa 0,5 ATR'den yakın, trend_up
+     yok) / VERİ YOK. İlk giriş = gölge girişi; ATR sinyal anı (CoinGecko'da
+     (fiyat − stop)/2). Eşitlik geçer.
+   - Sıra: G0 plan ✅ (26.12.2026, bu commit) → Yayın 1 = G1 (migration 0013,
+     models, repository) → G2 (rules.py) → G3 (job, mesaj, firsat.yml) → G4
+     (Worker menü, /firsat, sınır, dispatch; Geç aldım düğmesi yok) → Yayın 2 =
+     G5 (Geç aldım, geri alma, çakışma reddi) → Yayın 3 = G6 (geç girişlerin ve
+     ALINABİLİR gölgesinin ayrı ölçümü, karneye girmez) → G7 main'de uçtan uca
+     test.
+   - G1'den önce: Actions kullanım sayfasından mevcut aylık dakika tüketimi
+     okunup buraya yazılacak (repo private, kota 2.000 dk; sorgu başına ~1-2 dk,
+     günde en çok 10 sorgu).
 
 ## Faz 1: Tarama, kayıt, sonuç ölçme ✅
 - [x] BIST 100 + gram gümüş + 10 kripto günlük mum taraması
@@ -540,6 +561,8 @@ az 50 resmi sonuç.
       gerçek işlemler komisyonsuz); karnede bu tek satırla belirtilir
       (e diliminden beri her karnede yazılıyor; takip bloğunda "Senin"
       satırı da "komisyonsuz" der).
+      Not (26.12, geç giriş planı): "Geç aldım" kaydı da aynı yoldan fee=0
+      yazılacak; bu madde çözülünce birlikte düzelir.
 
 ## Faz 3: Öğrenme
 - [ ] Geriye dönük test (backtesting.py / vectorbt), komisyon dahil,
