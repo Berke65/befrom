@@ -3,27 +3,37 @@
 Kişisel, orta vadeli (1-4 hafta) yatırım fırsatı tarayıcısı. İlk 4-8 hafta
 gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 
-## Şu an neredeyiz (24.12.2026)
+## Şu an neredeyiz (26.12.2026)
 
 | Bölüm | Durum |
 |---|---|
 | Faz 1, 1.5, 1.6: günlük tarama, güvenilirlik, zamanlama | bitti |
 | Faz 2A, 2B, 2C: Telegram butonları, gölge portföy ve karne, yedekleme | bitti (birkaç küçük iş açık) |
 | F3-a, F3-b, F3-c, F3-d, F3-e, F3-e2, süre sınırı: geriye dönük testin hazırlığı | bitti (main'de, sentetik prova yeşil) |
-| F3-f: gerçek veriyle tek koşu | sırada |
-| Savepoint dilimi (bilinen 1 ve 7: tek veritabanı hatası taramayı düşürmesin) | dalda tamam (test/savepoint); main'e F3-f gerçek koşusundan sonra |
+| F3-f: gerçek veriyle tek koşu | bitti (26.12): hisse kararsız, kripto kararsız |
+| Savepoint dilimi (bilinen 1 ve 7: tek veritabanı hatası taramayı düşürmesin) | dalda tamam (test/savepoint), main'e alınmak üzere |
 | Faz 3'ün geri kalanı (kural ağırlıkları, öğrenme), Faz 4 (panel) | bekliyor |
 
-**Sıradaki tek adım:** F3-f gerçek veri dondurma, plan 25.12.2026.
+**F3-f sonucu:** hisse kararsız, kripto kararsız (gümüşe hüküm verilmez).
+Gerçek para yok, kurallar değişmez, canlı izleme sürer (BACKTEST.md §12).
+Koşu tekrarlanmaz (backtest/LOCK.json). Ayrıntı: docs/BACKTEST.md "Gerçek koşu
+kaydı" ve backtest/results/51935948748/report.md.
 
-**F3-f'nin adımları:** (1) gerçek veriyi indirip dondurmak, (2) veri kalitesi
-özetini gözle kontrol etmek, (3) backtest/frozen.json'u kaydetmek, (4) gerçek
-koşu (bir kez, tahmini ~1,5 saat), (5) sonucu okuyup yazmak.
+**Sıradaki adımlar:**
+1. Savepoint dilimini (test/savepoint dalı) main'e almak. Kod dondurma
+   gerçek koşuyla bitti.
+2. Sonra geç giriş, Yayın 1.
 
-**Gerçek koşu bitene kadar bekleyen işler** (bu sürede main'e yalnız
-frozen.json girer; başka her değişiklik koşuyu durdurur):
-1. Savepoint dilimi (bilinen 1 ve 7) test/savepoint dalında tamam; F3-f gerçek
-   koşusu bitince main'e alınacak (önce dalda CI, sonra ileri sarma).
+**Ayrı iş:** düzeltilmemiş bölünmelerin canlı taramaya etkisi. Dondurmada
+CCOLA, FENER, TUKAS, HEKTS, EUREN ve CVKMD'de bölünmeye benzeyen kırılmalar
+görüldü (BACKTEST.md "Gerçek koşu kaydı"). Canlı da hisseyi Yahoo'dan
+auto_adjust ile alıyor; canlı veritabanındaki etkisi bilinmiyor. Önce CVKMD
+(en yeni kırılma, 2026-08-03) incelenecek.
+
+**Bekleyen işler:**
+1. Savepoint dilimi (bilinen 1 ve 7) test/savepoint dalında tamam; main'e
+   alınmak üzere (önce dalda CI, sonra ileri sarma). F3-f gerçek koşusu bitti,
+   kod dondurma kalktı.
 2. F3-c ve F3-d'de bulunan diğer 8 bilinen sorun ve savepoint diliminde bulunan
    aynı riskli yerler (Faz 3 bölümünde listeli; düzeltilmedi).
 3. docs/RESTORE.md'nin elle denenmesi ve Neon tablolarının gözle kontrolü.
@@ -71,8 +81,9 @@ az 50 resmi sonuç.
    "Şimdi yeniden çalıştır" butonu; ~21.12 mum karşılaştırması
 5. Faz 3 geriye dönük test (öne alındı, 2B 2. turdan hemen sonra): F3-a, F3-c,
    F3-b, F3-d, F3-e ✅ (main'de, sentetik prova yeşil); F3-e2 rapor düzeltmesi ✅
-   (main'de); süre sınırı 240 dk ✅ (main'de, 2ed0373); sıradaki F3-f (gerçek
-   dondurma ve tek koşu, plan 25.12.2026)
+   (main'de); süre sınırı 240 dk ✅ (main'de, 2ed0373); F3-f ✅ (26.12, gerçek
+   dondurma 51931110484 ve tek koşu 51935948748: hisse kararsız, kripto
+   kararsız; gerçek para yok, kurallar değişmez)
 6. İzleme sürer; 4-8 hafta sonunda gerçek para kararı (Temel kurallar'daki
    gerçek para kuralına bağlı)
 7. 06.03.2027'den önce WORKER_GITHUB_TOKEN yenileme (o tarihte doluyor)
@@ -715,6 +726,20 @@ az 50 resmi sonuç.
         olmayan ve gümüş kesim payı sıfırdan büyükken CSV → hüküm → rapor; hata
         bulmadı. Rapora sıçramada çıkarılan sonuç sayısı eklendi (önce yalnız n
         görünüyordu). BACKTEST.md §3'teki gümüş tarih tahmini kaldırıldı.
+      * F3-f ✅ (26.12; test/f3f-sonuc dalı): gerçek dondurma 51931110484
+        (commit 53dd989, paket 6afd7489…5a67, 115 dosya), backtest/frozen.json
+        3f9df0a ile main'de; gerçek koşu 51935948748, deneme 1, commit 3f9df0a.
+        Hüküm: hisse kararsız (1700 sonuç; rastgele −0,21, aylık aralık −0,78 /
+        +0,38; mevduat −0,23, −2,04 / +1,78; 6 yılın 2'si pozitif), kripto
+        kararsız (140 sonuç; rastgele +0,64, −3,42 / +5,37; mevduat +2,01,
+        −4,21 / +10,31). Duyarlılıklar da kararsız. Gerçek para yok, kurallar
+        değişmez. Sonuç dosyaları backtest/results/51935948748/ (artifact'lardan
+        bayt bayt; days.csv ve randoms.csv alınmadı), kilit backtest/LOCK.json.
+        Koşudan sonra bulunan, §3/§11'de olmayan canlı-test farkları ve
+        bölünmeye benzeyen kırılmalar BACKTEST.md "Gerçek koşu kaydı"nda.
+        Hisse sinyal sıklığı: ardışık 3 haftada ≤6 sinyal olan pencere oranı
+        0,1699 (52/306). Sırada: savepoint dilimi main'e, sonra geç giriş Yayın 1;
+        ayrı iş: düzeltilmemiş bölünmelerin canlı taramaya etkisi (önce CVKMD).
       * F3-f süre sınırı ✅ (24.12, 2ed0373; test/f3-f-timeout dalı; 24.12'de
         main'e alındı): backtest_run.yml'de hukum ve bilgi timeout-minutes 120 → 240
         (guard, rapor 15). Gerçek dondurmadan ve gerçek veri görülmeden önce;

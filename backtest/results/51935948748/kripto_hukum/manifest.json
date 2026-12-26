@@ -1,0 +1,30 @@
+{
+  "assets": [
+    "ADA/TRY",
+    "AVAX/TRY",
+    "BNB/TRY",
+    "BTC/TRY",
+    "DOGE/TRY",
+    "DOT/TRY",
+    "ETH/TRY",
+    "LINK/TRY",
+    "SOL/TRY",
+    "XRP/TRY"
+  ],
+  "bist_scan_at": "18:30:00",
+  "budget": "13000",
+  "crypto_scan_at": "09:00:00 (D+1)",
+  "crypto_window_bars": 500,
+  "draws": 1000,
+  "end": "2026-11-20",
+  "jump_limit_pct": "10.5",
+  "measure_version": 3,
+  "period": "hukum",
+  "random_prefix": "befrom-f3-20261223",
+  "scan": "crypto",
+  "start": "2022-03-01",
+  "stock_window_years": 2,
+  "unit": "kripto_hukum",
+  "withholding": "0.175",
+  "withholding_alt": "0"
+}

@@ -436,3 +436,77 @@ Alınamayan varlık yok.
   sentetik ölçümden büyütüldü, Actions'ta gerçek boyutta ölçülmedi; dondurmadan
   sonra kod dondurma workflow değişikliğine izin vermez. Kural, parametre, tohum
   ve ölçüm değişmedi; parametre özeti ve kural parmak izi aynı.
+
+## Gerçek koşu kaydı (koşudan SONRA eklendi)
+
+(26.12.2026. Yukarıdaki ön kayıt metni değişmedi; bu bölüm sonuç görüldükten
+sonra yazıldı ve hiçbir kuralı, eşiği ya da parametreyi değiştirmez.)
+
+**Deneme** (§13 tek koşu kuralı):
+- Veri dondurma: koşu 51931110484 (GERÇEK), commit 53dd989
+  (53dd9898a099c3ad3c3a904e1a3dc54e0d9c76e1), başlangıç
+  2026-12-26T09:55:50 UTC, 91,4 sn. Paket özeti
+  6afd7489927b0ff9bb9e66fecb09a8f09b13c6326a24bee1a3704ac196445a67, 115 dosya;
+  backtest/frozen.json 3f9df0a ile main'e alındı.
+- Gerçek koşu: 51935948748, deneme 1, commit 3f9df0a
+  (3f9df0a0f41dc4406b0b2ca0d0696e8d41a367ac). Parametre özeti
+  0fc02c3388bf7e8d9ce8d85151cc24ad1497212622244bf88bc68191c60d8bc7, kural
+  parmak izi 2dabd5cca86c2bae0de6a15870ab3eff024e0c1f15059a6fba18b1cd65ef0196
+  (prova_frozen.json ile aynı). Deneme 1 (yeniden çalıştırma yok); kod hatası
+  istisnası kullanılmadı (backtest/fixes.json yok).
+- Sonuç dosyaları backtest/results/51935948748/ altında, artifact'lardan bayt
+  bayt (report.md, verdict.json, run_manifest.json, attempt.json, üç birimin
+  manifest.json ve signals.csv dosyaları; days.csv ve randoms.csv alınmadı).
+  Artifact özetleri ve kilit: backtest/LOCK.json. Koşu tekrarlanmaz.
+
+**Hüküm** (§7, §8):
+- Hisse: **kararsız.** 1700 resmi sonuç. Rastgele ölçütü ortalama −0,210749,
+  aylık aralık −0,782985 / +0,376958; mevduat ölçütü ortalama −0,234092, aylık
+  aralık −2,041380 / +1,775370. Yıllar (rastgele ortalaması): 2021 −0,248622,
+  2022 +0,944657, 2023 −1,303912, 2024 −0,072812, 2025 −1,400590,
+  2026 +0,792943 (6 yılın 2'si pozitif). Duyarlılıklar (stopaj %0, sıçrama
+  %10,5; sıçramada 11 sonuç çıktı, kalan 1689) da kararsız.
+- Kripto: **kararsız.** 140 resmi sonuç. Rastgele ölçütü ortalama +0,640770,
+  aylık aralık −3,420232 / +5,374208; mevduat ölçütü ortalama +2,014384, aylık
+  aralık −4,205381 / +10,305692. Stopaj %0 duyarlılığı da kararsız.
+- Gümüş: hüküm verilmez. §12 gereği: gerçek para yok, canlı izleme sürer,
+  kurallar değişmez.
+
+**Hisse sinyal sıklığı** (bist_hukum signals.csv, 2021-01-01..2026-11-20, 308
+ISO haftası): 29 haftada sinyal yok. Ardışık 3 haftalık 306 kayan pencerenin
+52'sinde 6 ya da daha az sinyal var (oran 0,1699). Başlangıç yılına göre:
+2021 8/52, 2022 11/52, 2023 14/52, 2024 11/52, 2025 3/52, 2026 4/45.
+
+**Canlı ile test arasında §3 ve §11'de yazılı olmayan farklar** (koşudan sonra
+kod okunarak bulundu; düzeltilmedi, sinyal sayısını değiştirebilir):
+- Elde tutulan pozisyonlar: testte `holdings()` boş (src/backtest/engine.py
+  `_Port.holdings`). Canlıda sınıf bütçesinden eldeki piyasa değeri düşülür
+  (src/portfolio/budget.py `available_budget`); yer kalmazsa o gün o sınıftan
+  sinyal çıkmaz. Canlı bütçe `BUDGET_TRY` secret'ından okunur, değeri burada
+  doğrulanmadı (§2'deki 13.000 TL test değeridir).
+- Fiyatı gelmeyen semboller: canlıda atlanır (`failed_symbols`,
+  src/jobs/selection.py); testte boş küme.
+- Geçersiz fiyat (≤0): `inspect_candles` verilen bütün mumları tarar. Canlı
+  veritabanındaki bütün geçmişi verir, test 2 yıllık / 500 mumluk pencereyi;
+  eski bir bozuk mum canlıda varlığı her gün engeller, testte pencereden
+  çıkınca engel kalkar. (Donmuş pakette ≤0 fiyatlı en son mum 2004-08-30;
+  hüküm ve bilgi pencerelerine girmiyor.)
+- BIST tatil günleri: canlı tarama her hafta içi günü çalışır (scan.yml
+  `30 15 * * 1-5`), test yalnız seans günlerinde karar verir. Tatilde canlı
+  önceki seans mumunu daha geç bir "bugün"le yeniden tarar; tekrar kuralından
+  kurtulan varlık yeni sinyal verebilir.
+- Canlıda bayat veri bekleme, düşen ya da atlanan slotlar, şema uyuşmazlığı
+  atlaması ve elle başlatılan taramalar; testte yok.
+- Kripto CoinGecko yedeği: canlıda hacim bilinmeyince hacim kuralı atlanır ve
+  puan düşebilir; testte bundaki kaynak kullanılır.
+- §3'teki "akşam taraması canlıda da tekrar kuralına takılır" cümlesi yalnız
+  sabah taraması sinyal kaydettiyse doğru; sabah düşer ya da kalite sorununa
+  takılırsa akşam taraması sinyal verebilir.
+
+**Bölünmeye benzeyen kırılmalar** (dondurma kontrolünde, sonuç görülmeden
+not edildi; ön kayıt gereği veri düzeltilmedi): CCOLA 2024-08-01 −%90,7;
+FENER 2024-12-09 −%59,5, 2025-06-23 −%78,6, 2025-12-29 −%63,7; TUKAS
+2025-02-03 −%67,4; HEKTS 2024-09-09 −%64,8; EUREN 2024-12-02 −%63,5; CVKMD
+2026-08-03 −%61,9 (günlük kapanış değişimi). Bu kırılmalar §8.2 sıçrama
+duyarlılığında tutma süresine düşen pozisyonlarla birlikte çıkar; 5 seanslık
+engelden sonra 2 yıllık pencerede kalırlar.

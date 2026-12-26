@@ -1,0 +1,21 @@
+{
+  "artifact_sha256": {
+    "backtest-attempt-a1.zip": "aa2ea00a6900b94ad2428ce0849ed65547fbdf6c740f08150773b597863c841d",
+    "backtest-bilgi-a1.zip": "c23f4c453af9515d886a22936a3c0c87d27c4bd68a04172cc4c411c8227080b9",
+    "backtest-hukum-a1.zip": "1ae22300f2cf73acf53c638353709b831bd367156a39990390a6bcc8d65b2487",
+    "backtest-rapor-a1.zip": "f27119132d20315440800a1a6a33294e072185586286d6ff49303b6ea3b981b6"
+  },
+  "bundle_sha256": "6afd7489927b0ff9bb9e66fecb09a8f09b13c6326a24bee1a3704ac196445a67",
+  "freeze_commit": "53dd9898a099c3ad3c3a904e1a3dc54e0d9c76e1",
+  "freeze_run_id": 51931110484,
+  "note": "Gerçek koşu bir kez yapıldı, tekrarlanmaz.",
+  "parameters_sha256": "0fc02c3388bf7e8d9ce8d85151cc24ad1497212622244bf88bc68191c60d8bc7",
+  "results_path": "backtest/results/51935948748/",
+  "rules_fingerprint": "2dabd5cca86c2bae0de6a15870ab3eff024e0c1f15059a6fba18b1cd65ef0196",
+  "run_commit": "3f9df0a0f41dc4406b0b2ca0d0696e8d41a367ac",
+  "run_id": 51935948748,
+  "verdicts": {
+    "hisse": "kararsiz",
+    "kripto": "kararsiz"
+  }
+}

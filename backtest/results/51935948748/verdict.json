@@ -1,0 +1,509 @@
+{
+  "classes": {
+    "crypto": {
+      "main": {
+        "deposit": {
+          "mean": "2.014384",
+          "monthly": {
+            "high": "10.305692",
+            "low": "-4.205381"
+          },
+          "n": 140,
+          "used": "aylik",
+          "used_interval": {
+            "high": "10.305692",
+            "low": "-4.205381"
+          },
+          "weekly": {
+            "high": "9.304344",
+            "low": "-3.647812"
+          }
+        },
+        "deposit_sufficient": true,
+        "name": "ana",
+        "random": {
+          "mean": "0.640770",
+          "monthly": {
+            "high": "5.374208",
+            "low": "-3.420232"
+          },
+          "n": 140,
+          "used": "aylik",
+          "used_interval": {
+            "high": "5.374208",
+            "low": "-3.420232"
+          },
+          "weekly": {
+            "high": "5.120984",
+            "low": "-3.004637"
+          }
+        },
+        "random_dropped": 0,
+        "reasons": [
+          "sağlanmadı: rastgele alt sınırı 0'ın üstünde",
+          "sağlanmadı: mevduat yeterli ve alt sınırı 0'ın üstünde"
+        ],
+        "results": 140,
+        "verdict": "kararsiz",
+        "years": [
+          {
+            "counted": true,
+            "positive": true,
+            "random_mean": "0.053088",
+            "random_n": 10,
+            "results": 10,
+            "year": 2022
+          },
+          {
+            "counted": true,
+            "positive": false,
+            "random_mean": "-2.146300",
+            "random_n": 46,
+            "results": 46,
+            "year": 2023
+          },
+          {
+            "counted": true,
+            "positive": true,
+            "random_mean": "3.586685",
+            "random_n": 29,
+            "results": 29,
+            "year": 2024
+          },
+          {
+            "counted": true,
+            "positive": true,
+            "random_mean": "1.582655",
+            "random_n": 48,
+            "results": 48,
+            "year": 2025
+          },
+          {
+            "counted": false,
+            "positive": true,
+            "random_mean": "1.132210",
+            "random_n": 7,
+            "results": 7,
+            "year": 2026
+          }
+        ]
+      },
+      "reasons": [
+        "sağlanmadı: rastgele alt sınırı 0'ın üstünde",
+        "sağlanmadı: mevduat yeterli ve alt sınırı 0'ın üstünde"
+      ],
+      "sensitivities": [
+        {
+          "deposit": {
+            "mean": "1.780019",
+            "monthly": {
+              "high": "10.029991",
+              "low": "-4.423879"
+            },
+            "n": 140,
+            "used": "aylik",
+            "used_interval": {
+              "high": "10.029991",
+              "low": "-4.423879"
+            },
+            "weekly": {
+              "high": "9.051477",
+              "low": "-3.860836"
+            }
+          },
+          "deposit_sufficient": true,
+          "name": "stopaj_0",
+          "random": {
+            "mean": "0.640770",
+            "monthly": {
+              "high": "5.374208",
+              "low": "-3.420232"
+            },
+            "n": 140,
+            "used": "aylik",
+            "used_interval": {
+              "high": "5.374208",
+              "low": "-3.420232"
+            },
+            "weekly": {
+              "high": "5.120984",
+              "low": "-3.004637"
+            }
+          },
+          "random_dropped": 0,
+          "reasons": [
+            "sağlanmadı: rastgele alt sınırı 0'ın üstünde",
+            "sağlanmadı: mevduat yeterli ve alt sınırı 0'ın üstünde"
+          ],
+          "results": 140,
+          "verdict": "kararsiz",
+          "years": [
+            {
+              "counted": true,
+              "positive": true,
+              "random_mean": "0.053088",
+              "random_n": 10,
+              "results": 10,
+              "year": 2022
+            },
+            {
+              "counted": true,
+              "positive": false,
+              "random_mean": "-2.146300",
+              "random_n": 46,
+              "results": 46,
+              "year": 2023
+            },
+            {
+              "counted": true,
+              "positive": true,
+              "random_mean": "3.586685",
+              "random_n": 29,
+              "results": 29,
+              "year": 2024
+            },
+            {
+              "counted": true,
+              "positive": true,
+              "random_mean": "1.582655",
+              "random_n": 48,
+              "results": 48,
+              "year": 2025
+            },
+            {
+              "counted": false,
+              "positive": true,
+              "random_mean": "1.132210",
+              "random_n": 7,
+              "results": 7,
+              "year": 2026
+            }
+          ]
+        }
+      ],
+      "silver": null,
+      "verdict": "kararsiz"
+    },
+    "stock": {
+      "main": {
+        "deposit": {
+          "mean": "-0.234092",
+          "monthly": {
+            "high": "1.775370",
+            "low": "-2.041380"
+          },
+          "n": 1700,
+          "used": "aylik",
+          "used_interval": {
+            "high": "1.775370",
+            "low": "-2.041380"
+          },
+          "weekly": {
+            "high": "1.082194",
+            "low": "-1.492516"
+          }
+        },
+        "deposit_sufficient": true,
+        "name": "ana",
+        "random": {
+          "mean": "-0.210749",
+          "monthly": {
+            "high": "0.376958",
+            "low": "-0.782985"
+          },
+          "n": 1700,
+          "used": "aylik",
+          "used_interval": {
+            "high": "0.376958",
+            "low": "-0.782985"
+          },
+          "weekly": {
+            "high": "0.332452",
+            "low": "-0.770372"
+          }
+        },
+        "random_dropped": 0,
+        "reasons": [
+          "sağlanmadı: rastgele alt sınırı 0'ın üstünde",
+          "sağlanmadı: mevduat yeterli ve alt sınırı 0'ın üstünde",
+          "sağlanmadı: sayılan yılların yarısından fazlasında pozitif"
+        ],
+        "results": 1700,
+        "verdict": "kararsiz",
+        "years": [
+          {
+            "counted": true,
+            "positive": false,
+            "random_mean": "-0.248622",
+            "random_n": 287,
+            "results": 287,
+            "year": 2021
+          },
+          {
+            "counted": true,
+            "positive": true,
+            "random_mean": "0.944657",
+            "random_n": 283,
+            "results": 283,
+            "year": 2022
+          },
+          {
+            "counted": true,
+            "positive": false,
+            "random_mean": "-1.303912",
+            "random_n": 282,
+            "results": 282,
+            "year": 2023
+          },
+          {
+            "counted": true,
+            "positive": false,
+            "random_mean": "-0.072812",
+            "random_n": 265,
+            "results": 265,
+            "year": 2024
+          },
+          {
+            "counted": true,
+            "positive": false,
+            "random_mean": "-1.400590",
+            "random_n": 287,
+            "results": 287,
+            "year": 2025
+          },
+          {
+            "counted": true,
+            "positive": true,
+            "random_mean": "0.792943",
+            "random_n": 296,
+            "results": 296,
+            "year": 2026
+          }
+        ]
+      },
+      "reasons": [
+        "sağlanmadı: rastgele alt sınırı 0'ın üstünde",
+        "sağlanmadı: mevduat yeterli ve alt sınırı 0'ın üstünde",
+        "sağlanmadı: sayılan yılların yarısından fazlasında pozitif"
+      ],
+      "sensitivities": [
+        {
+          "deposit": {
+            "mean": "-0.480908",
+            "monthly": {
+              "high": "1.529061",
+              "low": "-2.289729"
+            },
+            "n": 1700,
+            "used": "aylik",
+            "used_interval": {
+              "high": "1.529061",
+              "low": "-2.289729"
+            },
+            "weekly": {
+              "high": "0.832958",
+              "low": "-1.735689"
+            }
+          },
+          "deposit_sufficient": true,
+          "name": "stopaj_0",
+          "random": {
+            "mean": "-0.210749",
+            "monthly": {
+              "high": "0.376958",
+              "low": "-0.782985"
+            },
+            "n": 1700,
+            "used": "aylik",
+            "used_interval": {
+              "high": "0.376958",
+              "low": "-0.782985"
+            },
+            "weekly": {
+              "high": "0.332452",
+              "low": "-0.770372"
+            }
+          },
+          "random_dropped": 0,
+          "reasons": [
+            "sağlanmadı: rastgele alt sınırı 0'ın üstünde",
+            "sağlanmadı: mevduat yeterli ve alt sınırı 0'ın üstünde",
+            "sağlanmadı: sayılan yılların yarısından fazlasında pozitif"
+          ],
+          "results": 1700,
+          "verdict": "kararsiz",
+          "years": [
+            {
+              "counted": true,
+              "positive": false,
+              "random_mean": "-0.248622",
+              "random_n": 287,
+              "results": 287,
+              "year": 2021
+            },
+            {
+              "counted": true,
+              "positive": true,
+              "random_mean": "0.944657",
+              "random_n": 283,
+              "results": 283,
+              "year": 2022
+            },
+            {
+              "counted": true,
+              "positive": false,
+              "random_mean": "-1.303912",
+              "random_n": 282,
+              "results": 282,
+              "year": 2023
+            },
+            {
+              "counted": true,
+              "positive": false,
+              "random_mean": "-0.072812",
+              "random_n": 265,
+              "results": 265,
+              "year": 2024
+            },
+            {
+              "counted": true,
+              "positive": false,
+              "random_mean": "-1.400590",
+              "random_n": 287,
+              "results": 287,
+              "year": 2025
+            },
+            {
+              "counted": true,
+              "positive": true,
+              "random_mean": "0.792943",
+              "random_n": 296,
+              "results": 296,
+              "year": 2026
+            }
+          ]
+        },
+        {
+          "deposit": {
+            "mean": "-0.372291",
+            "monthly": {
+              "high": "1.619608",
+              "low": "-2.171454"
+            },
+            "n": 1689,
+            "used": "aylik",
+            "used_interval": {
+              "high": "1.619608",
+              "low": "-2.171454"
+            },
+            "weekly": {
+              "high": "0.921194",
+              "low": "-1.621314"
+            }
+          },
+          "deposit_sufficient": true,
+          "name": "sicrama_10_5",
+          "random": {
+            "mean": "-0.343051",
+            "monthly": {
+              "high": "0.234074",
+              "low": "-0.906689"
+            },
+            "n": 1689,
+            "used": "aylik",
+            "used_interval": {
+              "high": "0.234074",
+              "low": "-0.906689"
+            },
+            "weekly": {
+              "high": "0.188183",
+              "low": "-0.887670"
+            }
+          },
+          "random_dropped": 0,
+          "reasons": [
+            "sağlanmadı: rastgele alt sınırı 0'ın üstünde",
+            "sağlanmadı: mevduat yeterli ve alt sınırı 0'ın üstünde",
+            "sağlanmadı: sayılan yılların yarısından fazlasında pozitif"
+          ],
+          "results": 1689,
+          "verdict": "kararsiz",
+          "years": [
+            {
+              "counted": true,
+              "positive": false,
+              "random_mean": "-0.238707",
+              "random_n": 286,
+              "results": 286,
+              "year": 2021
+            },
+            {
+              "counted": true,
+              "positive": true,
+              "random_mean": "0.551935",
+              "random_n": 281,
+              "results": 281,
+              "year": 2022
+            },
+            {
+              "counted": true,
+              "positive": false,
+              "random_mean": "-1.299804",
+              "random_n": 275,
+              "results": 275,
+              "year": 2023
+            },
+            {
+              "counted": true,
+              "positive": false,
+              "random_mean": "-0.312380",
+              "random_n": 264,
+              "results": 264,
+              "year": 2024
+            },
+            {
+              "counted": true,
+              "positive": false,
+              "random_mean": "-1.521458",
+              "random_n": 287,
+              "results": 287,
+              "year": 2025
+            },
+            {
+              "counted": true,
+              "positive": true,
+              "random_mean": "0.710596",
+              "random_n": 296,
+              "results": 296,
+              "year": 2026
+            }
+          ]
+        }
+      ],
+      "silver": {
+        "changed_days": 1,
+        "exceeds": false,
+        "pct": "0.120482",
+        "stock_signal_days": 830
+      },
+      "verdict": "kararsiz"
+    }
+  },
+  "parameters": {
+    "bootstrap_draws": 10000,
+    "bootstrap_seed": 20261224,
+    "cluster_mean": "çekilen kümelerdeki bütün gözlemlerin ortalaması",
+    "file_digits": 6,
+    "jump_limit_pct": "10.5",
+    "min_results": 50,
+    "min_year_results": 10,
+    "percentile_method": "linear",
+    "percentiles": [
+      2.5,
+      97.5
+    ],
+    "silver_share_limit_pct": "5",
+    "value_digits": 10
+  },
+  "silver": "hüküm verilmez (tek varlık, rastgele havuzu yok)"
+}
