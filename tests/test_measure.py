@@ -439,3 +439,19 @@ def test_deposit_rate_may_be_at_most_21_days_old() -> None:
     # Güncel oran gelince hesaplanır.
     fresh = [(date(2026, 11, 18), Decimal("40")), (date(2026, 12, 4), Decimal("40"))]
     assert deposit_return_pct(fresh, withholding, start, end) is not None
+
+
+def test_unadjusted_split_while_holding_gives_a_false_gap_exit() -> None:
+    """BİLİNEN SINIR (bölünme dilimi, düzeltilmedi): tutma sırasında Yahoo'nun düzeltmediği
+    bölünme (-%61,9) yürüyüşte "gap" çıkışı yazar; sonuç ~-%62 sahte zarardır. Ölçüm tanımı
+    bu dilimde değişmez; yalnız açık pozisyon uyarısı gider (runner.break_warnings)."""
+    from src.evaluation.measure import horizon_bound, walk
+
+    candles = [_c(SIGNAL_DAY, "100", "101", "99", "100")]
+    for offset in range(1, 21):
+        level = "100" if offset < 6 else "38.10"
+        candles.append(_c(SIGNAL_DAY + timedelta(days=offset), level, level, level, level))
+    path = walk(candles, SIGNAL_DAY, Decimal("90"), horizon_bound("stock", SIGNAL_DAY, candles, 20))
+    assert path.exit_reason == "gap"
+    assert path.exit_date == SIGNAL_DAY + timedelta(days=6)
+    assert net_return_pct(path.entry.open, path.exit_price, FEE) < Decimal("-61")
