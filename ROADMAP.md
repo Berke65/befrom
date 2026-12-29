@@ -12,8 +12,9 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 | F3-a, F3-b, F3-c, F3-d, F3-e, F3-e2, süre sınırı: geriye dönük testin hazırlığı | bitti (main'de, sentetik prova yeşil) |
 | F3-f: gerçek veriyle tek koşu | bitti (26.12): hisse kararsız, kripto kararsız |
 | Savepoint dilimi (bilinen 1 ve 7: tek veritabanı hatası taramayı düşürmesin) | main'de (a78db0a) |
-| Bölünme dilimi (düzeltilmemiş bölünmelerin canlı taramaya etkisi) | dalda (test/bolunme), main'e alınmadı |
-| Kural geliştirme (v2), Faz 3'ün geri kalanı (kural ağırlıkları, öğrenme), Faz 4 (panel) | bekliyor |
+| Bölünme dilimi (düzeltilmemiş bölünmelerin canlı taramaya etkisi) | main'de (c16deff) |
+| Kural geliştirme (v2) | plan onaylandı (29.12.2026); ön kayıt docs/BACKTEST_V2.md (D0, test/v2-plan, main'e alınmadı); gerçek koşu en geç 28.02.2027 |
+| Faz 3'ün geri kalanı (kural ağırlıkları, öğrenme), Faz 4 (panel) | bekliyor |
 
 **F3-f sonucu:** hisse kararsız, kripto kararsız (gümüşe hüküm verilmez).
 Gerçek para yok, kurallar değişmez, canlı izleme sürer (BACKTEST.md §12).
@@ -21,17 +22,17 @@ Koşu tekrarlanmaz (backtest/LOCK.json). Ayrıntı: docs/BACKTEST.md "Gerçek ko
 kaydı" ve backtest/results/51935948748/report.md.
 
 **Sıradaki adımlar:**
-1. Bölünme dilimi (test/bolunme) dalda; main'e alınması ayrı talimatla.
-2. Sıradaki iş için önerilen sıra: önce Kural geliştirme (v2) planı, sonra geç giriş.
-   Son karar verilmedi.
+1. ✅ Bölünme dilimi main'de (c16deff).
+2. Kural geliştirme (v2): D0a ✅ ve D0 ✅ (29.12.2026, bu commit; test/v2-plan, main'e
+   alınmadı). Sırada D1 (kurallar, yalnız sentetik veri), ayrı talimatla. Sonra geç giriş.
 
-**Bölünme dilimi (29.12.2026, dalda, main'e alınmadı):** hissede |kapanış değişimi|
+**Bölünme dilimi (29.12.2026, main'de, c16deff):** hissede |kapanış değişimi|
 %20'yi aşan en yeni kırılma, kırılma mumu dahil son 252 mumun içindeyken varlık
 puanlanmaz ve rastgele havuza girmez. Ayrıntı ve bulgular Faz 3 bölümünde ("Bölünme
 dilimi"). Eşik %20 kesin (Neon sorguları, 29.12.2026).
 
 **Bekleyen işler:**
-1. Bölünme diliminin main'e alınması (ayrı talimat).
+1. ✅ Bölünme diliminin main'e alınması (c16deff).
 2. F3-c ve F3-d'de bulunan diğer 8 bilinen sorun ve savepoint diliminde bulunan
    aynı riskli yerler (Faz 3 bölümünde listeli; düzeltilmedi).
 3. Açık pozisyonda bölünme: sahte stop ve sahte sonuç şimdilik yalnız uyarıyla
@@ -818,7 +819,7 @@ az 50 resmi sonuç.
         (aşağıda 15); logger durumu artık saklanıp geri yükleniyor.
       * Savepoint dilimi sonradan main'e alındı (a78db0a).
       * Bölünme dilimi (29.12.2026; test/bolunme; testler a98b7bc, düzeltme 089a371,
-        test düzeltmesi 1c4df87, belge bu commit). DALDA, MAIN'E ALINMADI. Kural:
+        test düzeltmesi 1c4df87, belge c16deff). Main'de (c16deff). Kural:
         hissede |ardışık kapanış değişimi| > %20 (config.STOCK_BREAK_LIMIT, kesin) olan
         EN YENİ kırılma, kırılma mumu dahil son 252 mumun içindeyse
         (config.BREAK_EXCLUSION_BARS = WEEKS_52_BARS) inspect_candles `price_break`
@@ -960,7 +961,7 @@ az 50 resmi sonuç.
       değerlendirilir.
 
 ## Kural geliştirme (v2)
-- [ ] Önce veri temizliği: bölünme dilimi (dalda) ve kurumsal işlem kaydı (lot
+- [ ] Önce veri temizliği: bölünme dilimi (✅ main'de, c16deff) ve kurumsal işlem kaydı (lot
       düzeltmesi, KAP doğrulamalı oran; gerçek para öncesi zorunlu).
 - [ ] Az sayıda, mantığı olan fikir; yüzlerce kombinasyon denenmez:
       * 6-12 aylık göreli güç;
@@ -969,6 +970,43 @@ az 50 resmi sonuç.
 - [ ] Yeni ön kayıt ve önceden yazılmış başarı eşiği (sonuç görülmeden).
 - Not: 2012-2020 ve 2021-2026 sonuçları görüldüğü için bu dönemlerde yapılacak bir
   test tam temiz sınav sayılmaz. En temiz sınav bundan sonraki canlı günlerdir.
+- [x] Ön kayıt plan onayı (29.12.2026) ve D0a ✅ + D0 ✅ (29.12.2026, bu commit;
+      test/v2-plan, main'e alınmadı). Ön kayıt: docs/BACKTEST_V2.md (tek başına
+      yeterli; sonuç görülmeden sabitlendi, getiri hesaplanmadı, deneme koşusu yok).
+      * D0a paket yoklaması (yalnız tarih sayıldı, fiyat/getiri okunmadı): v1 paketi
+        51931110484 özeti 6afd7489…5a67 tuttu, 115 dosya özeti aynı. XU100 7363 mum
+        (1997-07-01..2026-12-22); her karar gününde [D−2 yıl, D) içinde en az 491 mum
+        (2020-08-10; hüküm döneminde en az 492, 2021-07-26). K2'nin 200 şartı sağlanıyor.
+      * Yalnız hisse (kripto ve gümüş yok). Veri: donmuş v1 paketi, yeni indirme yok.
+      * Adaylar: K1 (ana) 12-1 göreli güç, haftanın ilk seansı, en güçlü 5, eşit
+        ağırlık, 2×ATR stop, 20 seans; K2 = K1 + XU100 (TL) son kapanış < 200 günlük
+        ortalama (yalnız d < D) iken sinyal yok; K3 = K1 seçimi, 60 seans, stopsuz.
+      * Dönem: hüküm 2021-01-01..2026-11-20 (K3 ..2026-09-24), tekrar şartı
+        2012-2020 (rastgele farkı nokta tahmini > 0). Karar günü 307 / 299 / 470.
+      * Bootstrap: K1/K2 hafta, ay, çeyrek; K3 çeyrek, yarıyıl; en geniş aralık.
+        Rastgele %95, sabit sıra K1 → K2 → K3; mevduat %98,33 (Bonferroni 3). Aile
+        hata payı en çok %5 (kullanıcı kararı), tek aday en çok %2,5. K3'te 12
+        yarıyıl: az küme sınırı yalnız not.
+      * Hükümler: SINANMADI, KARARSIZ (veri: < 300 sonuç ya da kırılma payı > %5),
+        GEÇTİ, KALDI (rastgele üst ucu < +0,5, K3'te +1,5; ya da mevduat üst ucu < 0),
+        İZLEMEYE DEĞER (rastgele ve yıl şartları + mevduat nokta tahmini > 0; yalnız
+        canlı sessiz izleme hakkı), KARARSIZ. GEÇTİ ve İZLEMEYE DEĞER → 36 ay ve 750
+        sonuç sessiz izleme (D7). Gerçek para: yok; Temel kurallar geçerli, canlı karar
+        ölçütü D7 planında izleme başlamadan sabitlenir.
+      * Bölünme: karar anında canlı %20/252 engeli; tutma süresinde |kapanış
+        değişimi| > %20 olan pozisyon sinyalde ve her rastgele tekrarda çıkar.
+      * Duyarlılık (veto): stopaj %0, kayma %0,25/yön, %10,5 sıçrama; bilgi:
+        kırılmalar dahil.
+      * Güç (yalnız v1 kayıtlarından): rastgeleye karşı ~1,0 puan (SE × 1,5 ise ~1,5),
+        mevduata karşı %98,33 ile ~4,1 (~6,1) puan / 20 seans gerekir. En olası
+        sonuç KARARSIZ ya da İZLEMEYE DEĞER.
+      * Ayrı kilit: backtest_v2_run.yml, backtest/v2/{frozen,LOCK}.json, artifact öneki
+        backtest-v2-, onay "GERCEK V2 KOSU 51931110484". v1 kilidi, sonuçları ve
+        dosyaları değişmez.
+      * Dilim sırası: D1 kurallar → D2 motor ve ölçüm → D3 hüküm ve rapor → D4 kilit
+        ve workflow → D5 main ve PROVA, v2 dondurma → D6 tek gerçek koşu (en geç
+        28.02.2027; v1 artifact süresi dolmuşsa DUR) → D7 (yalnız GEÇTİ ya da
+        İZLEMEYE DEĞER) canlı sessiz izleme planı.
 
 ## Faz 4: Panel
 - [ ] Telegram Mini App (Cloudflare, ücretsiz), Streamlit yerine
