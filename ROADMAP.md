@@ -3,7 +3,7 @@
 Kişisel, orta vadeli (1-4 hafta) yatırım fırsatı tarayıcısı. İlk 4-8 hafta
 gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 
-## Şu an neredeyiz (26.12.2026)
+## Şu an neredeyiz (29.12.2026)
 
 | Bölüm | Durum |
 |---|---|
@@ -11,8 +11,9 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 | Faz 2A, 2B, 2C: Telegram butonları, gölge portföy ve karne, yedekleme | bitti (birkaç küçük iş açık) |
 | F3-a, F3-b, F3-c, F3-d, F3-e, F3-e2, süre sınırı: geriye dönük testin hazırlığı | bitti (main'de, sentetik prova yeşil) |
 | F3-f: gerçek veriyle tek koşu | bitti (26.12): hisse kararsız, kripto kararsız |
-| Savepoint dilimi (bilinen 1 ve 7: tek veritabanı hatası taramayı düşürmesin) | dalda tamam (test/savepoint), main'e alınmak üzere |
-| Faz 3'ün geri kalanı (kural ağırlıkları, öğrenme), Faz 4 (panel) | bekliyor |
+| Savepoint dilimi (bilinen 1 ve 7: tek veritabanı hatası taramayı düşürmesin) | main'de (a78db0a) |
+| Bölünme dilimi (düzeltilmemiş bölünmelerin canlı taramaya etkisi) | dalda (test/bolunme), main'e alınmadı |
+| Kural geliştirme (v2), Faz 3'ün geri kalanı (kural ağırlıkları, öğrenme), Faz 4 (panel) | bekliyor |
 
 **F3-f sonucu:** hisse kararsız, kripto kararsız (gümüşe hüküm verilmez).
 Gerçek para yok, kurallar değişmez, canlı izleme sürer (BACKTEST.md §12).
@@ -20,23 +21,23 @@ Koşu tekrarlanmaz (backtest/LOCK.json). Ayrıntı: docs/BACKTEST.md "Gerçek ko
 kaydı" ve backtest/results/51935948748/report.md.
 
 **Sıradaki adımlar:**
-1. Savepoint dilimini (test/savepoint dalı) main'e almak. Kod dondurma
-   gerçek koşuyla bitti.
-2. Sonra geç giriş, Yayın 1.
+1. Bölünme dilimi (test/bolunme) dalda; main'e alınması ayrı talimatla.
+2. Sıradaki iş için önerilen sıra: önce Kural geliştirme (v2) planı, sonra geç giriş.
+   Son karar verilmedi.
 
-**Ayrı iş:** düzeltilmemiş bölünmelerin canlı taramaya etkisi. Dondurmada
-CCOLA, FENER, TUKAS, HEKTS, EUREN ve CVKMD'de bölünmeye benzeyen kırılmalar
-görüldü (BACKTEST.md "Gerçek koşu kaydı"). Canlı da hisseyi Yahoo'dan
-auto_adjust ile alıyor; canlı veritabanındaki etkisi bilinmiyor. Önce CVKMD
-(en yeni kırılma, 2026-08-03) incelenecek.
+**Bölünme dilimi (29.12.2026, dalda, main'e alınmadı):** hissede |kapanış değişimi|
+%20'yi aşan en yeni kırılma, kırılma mumu dahil son 252 mumun içindeyken varlık
+puanlanmaz ve rastgele havuza girmez. Ayrıntı ve bulgular Faz 3 bölümünde ("Bölünme
+dilimi"). Eşik %20 kesin (Neon sorguları, 29.12.2026).
 
 **Bekleyen işler:**
-1. Savepoint dilimi (bilinen 1 ve 7) test/savepoint dalında tamam; main'e
-   alınmak üzere (önce dalda CI, sonra ileri sarma). F3-f gerçek koşusu bitti,
-   kod dondurma kalktı.
+1. Bölünme diliminin main'e alınması (ayrı talimat).
 2. F3-c ve F3-d'de bulunan diğer 8 bilinen sorun ve savepoint diliminde bulunan
    aynı riskli yerler (Faz 3 bölümünde listeli; düzeltilmedi).
-3. docs/RESTORE.md'nin elle denenmesi ve Neon tablolarının gözle kontrolü.
+3. Açık pozisyonda bölünme: sahte stop ve sahte sonuç şimdilik yalnız uyarıyla
+   görünür. Gerçek paradan önce KAP doğrulamalı kurumsal işlem kaydı (lot
+   düzeltmesiyle birlikte; Temel kurallar, "Gerçek para öncesi zorunlu").
+4. docs/RESTORE.md'nin elle denenmesi ve Neon tablolarının gözle kontrolü.
 
 **Canlı ölçüm:** 6 sinyal, 0 resmi sonuç; ilk resmi sonuç ~31.12.2026; hedef en
 az 50 resmi sonuç.
@@ -815,6 +816,63 @@ az 50 resmi sonuç.
         Bulgu: b382b35'in CI'ı 35 kırmızı verdi; fazla 18, test_db_isolation'ın
         alembic upgrade'i (env.py fileConfig) src logger'larını kapattığı için
         (aşağıda 15); logger durumu artık saklanıp geri yükleniyor.
+      * Savepoint dilimi sonradan main'e alındı (a78db0a).
+      * Bölünme dilimi (29.12.2026; test/bolunme; testler a98b7bc, düzeltme 089a371,
+        test düzeltmesi 1c4df87, belge bu commit). DALDA, MAIN'E ALINMADI. Kural:
+        hissede |ardışık kapanış değişimi| > %20 (config.STOCK_BREAK_LIMIT, kesin) olan
+        EN YENİ kırılma, kırılma mumu dahil son 252 mumun içindeyse
+        (config.BREAK_EXCLUSION_BARS = WEEKS_52_BARS) inspect_candles `price_break`
+        üretir; varlık puanlanmaz, rastgele havuza (eligible) girmez. Yalnız hisse;
+        kripto, gümüş ve %10-20 hisse hareketleri eski 5 seans kuralıyla.
+        - Sayım mumla, takvime bakılmaz. Tahmini bitiş yalnız mesajda; takvim
+          hesaplayamazsa null, tarama düşmez.
+        - Tek kayıt (en yeni kırılma), excluded_until NULL: engeli her tarama yeniden
+          üretir; Yahoo kırılmayı düzeltirse engel kendiliğinden kalkar; geri dönüşte
+          (revert) veritabanında tarihli engel kalmaz. Kırılma çifti ayrıca
+          suspicious_move üretmez.
+        - Telegram: ilk gün tam satır ("kapanış %-61,9 değişti (olası bölünme/bedelsiz
+          ya da veri hatası); 252 mum boyunca sinyal yok, tahmini bitiş ~GG.AA.YYYY"),
+          sonra bütün engelliler için tek kısa satır "Kırılma engeli (olası bölünme):
+          ...". Yalnız uyarı; koşuyu partial yapmaz, healthchecks'e fail gitmez.
+        - Açık pozisyon uyarısı (runner.break_warnings): gölge/rastgele açık ve
+          kırılma > signal_date, ya da gerçek pozisyon ve kırılma > dönem başı; bir kez
+          (mark_notice_once), gün sınırı yok. Ölçüm DEĞİŞMEDİ: tutma sırasında
+          düzeltilmemiş bölünme hâlâ sahte "gap" çıkışı yazar (test_measure belgeler).
+          Okuma hatası olursa errors'a stage kirilma_uyari.
+        - Migration yok (issue_type serbest String(32), CHECK yok), Worker değişmedi.
+        - Kural parmak izi aynı (2dabd5cc...). Parametre özeti değişti (config'e iki
+          sabit): 0fc02c33... → 99c75c61...; LOCK.json ve backtest/results değişmedi.
+          Canlı kurallar test edilen kurallardan bu veri filtresi kadar ayrılır (puan,
+          eşik, stop, bütçe, ölçüm aynı).
+        - Testler: tests/test_price_break.py (20), test_measure'a bilinen sınır testi,
+          tests/test_db_isolation.py'de Postgres testi (3 tarama → tek satır). Kırmızı
+          kanıtı: a98b7bc CI'da 18 kırmızı. CI Test #82'de tek kırmızı Postgres testinin
+          kısıt kontrolüydü (yeni Postgres NOT NULL'ı pg_constraint'te 'n' listeliyor);
+          asıl beklentiler (tek satır, excluded_until NULL, kalan_mum 152) o satırdan
+          önce koştu ve geçti; kontrol 1c4df87 ile sürümden bağımsız.
+        Bulgular (koddan, 29.12):
+        - Canlı fiyat: her BIST taramasında Yahoo period="2y", auto_adjust=True
+          (stocks.py); upsert_prices son ~500 mumu ezer, first_seen_* korunur. Yahoo
+          geçmişi düzeltirse 2 yıl içi tek ölçek olur (detect_change price_rescale
+          yazar, scale.py çapası açık sinyalleri düzeltir); 2 yıldan eski satırlar
+          güncellenmez, sınırda ölçek karışır. Göstergeler en çok 252 mum kullandığı
+          için bugün etkisiz. Yahoo düzeltmezse kırılma kalıcı (dondurmada 2024
+          kırılmaları 26.12'de hâlâ düzeltilmemiş).
+        - Eski 5 seanslık engelden sonra bozulma (seans): SMA20 13, SMA50 43, SMA200
+          ~193 (kesin); RSI ~65-71, MACD ~75-81, ATR ~49-53 (20 tohumlu sentetik ölçüm,
+          gerçek seride doğrulanmadı); hacim ort. en çok 13; 52 hafta dibi en çok ~245.
+        - Varsayılan ağırlıklarla trend_up yokken en yüksek puan 4 (< 5): aşağı yönlü
+          kırılma ~193 seans sahte sinyal üretmez, sinyali bastırır (sentetikte sahte
+          sinyal 0, 20 tohumun 14'ünde kaçan sinyal). Yukarı yönlü kırılma sahte
+          trend_up açabilir.
+        - Açık pozisyonda bölünme: walk "gap" çıkışı, ~-%62 sahte resmi sonuç; giriş
+          günü kırılırsa ilk mumda gap (~-2×komisyon). Rastgele havuz da etkilenir
+          (ATR şişik, açık rastgele pozisyonda sahte gap). Kıyaslar etkilenmez.
+        - Neon (29.12.2026, kullanıcı çalıştırdı): >%20 kırılma 6, 4 hissede (CVKMD,
+          FENER ×3, KATMR 14.04.2025 -%28,04, TUKAS). %10-15 arası 42 hareket / 30
+          hisse, %15-20 arası 2 hareket. Kırılma yaşamış gölge ya da rastgele pozisyon
+          yok; şüpheli altı hissede sinyal ve işlem yok. CVKMD 106. mumda (engelli).
+          FENER 252. mumda, sonraki mumla pencereden çıkar.
       * Bilinen, ayrı karar bekliyor (F3-c'de bulundu, DÜZELTİLMEDİ):
         1. ✅ (dalda, savepoint dilimi; main'e F3-f sonrası) ÖNCELİKLİ: veri kalitesi kaydı (_remember_issues →
            add_quality_issue) varlık try bloğunda ama savepoint'siz. Postgres'te
@@ -900,6 +958,17 @@ az 50 resmi sonuç.
       eklenmez; 50-100
       sinyal sonucu birikince etkisi ölçülür, anlamlıysa ağırlık/filtre olarak
       değerlendirilir.
+
+## Kural geliştirme (v2)
+- [ ] Önce veri temizliği: bölünme dilimi (dalda) ve kurumsal işlem kaydı (lot
+      düzeltmesi, KAP doğrulamalı oran; gerçek para öncesi zorunlu).
+- [ ] Az sayıda, mantığı olan fikir; yüzlerce kombinasyon denenmez:
+      * 6-12 aylık göreli güç;
+      * endeks düşüş trendindeyken almamak;
+      * daha uzun tutma ya da daha geniş stop.
+- [ ] Yeni ön kayıt ve önceden yazılmış başarı eşiği (sonuç görülmeden).
+- Not: 2012-2020 ve 2021-2026 sonuçları görüldüğü için bu dönemlerde yapılacak bir
+  test tam temiz sınav sayılmaz. En temiz sınav bundan sonraki canlı günlerdir.
 
 ## Faz 4: Panel
 - [ ] Telegram Mini App (Cloudflare, ücretsiz), Streamlit yerine
