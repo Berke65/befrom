@@ -356,8 +356,10 @@ def test_repeated_scans_keep_one_price_break_row_in_postgres(world, db) -> None:
         ).all()
     assert [(r[0], r[1], r[2]) for r in rows] == [(ids["CVKMD.IS"], BIST_DAY - timedelta(days=99), None)]
     assert rows[0][3] == "152"
-    kinds = {kind for kind, _definition in constraints}
-    assert kinds == {"f", "p", "u"}  # FK, PK, UNIQUE; CHECK yok
+    # Postgres sürümünden bağımsız: yeni sürümler NOT NULL'ı da 'n' olarak listeler, yok sayılır.
+    kinds = {kind for kind, _definition in constraints if kind != "n"}
+    assert "c" not in kinds  # CHECK yok
+    assert {"f", "p", "u"} <= kinds
     assert any(
         kind == "u" and definition == "UNIQUE (asset_id, issue_date, issue_type)"
         for kind, definition in constraints

@@ -53,7 +53,7 @@ SUSPICIOUS_EXCLUSION_SESSIONS = 5
 # Hissede düzeltilmemiş bölünme/bedelsiz ya da veri hatası: |kapanış değişimi| bunu AŞARSA
 # kırılmadır; en yeni kırılma, kırılma mumu dahil son BREAK_EXCLUSION_BARS mumun içindeyken
 # varlık puanlanmaz ve rastgele havuza girmez (göstergelerin en uzun penceresi 252 mum).
-# Eşik %20 geçici: canlı veritabanı sorgularından sonra kesinleşecek (ROADMAP, bölünme dilimi).
+# Eşik %20 (29.12.2026, canlı veritabanı sorgularıyla kesinleşti; ROADMAP, bölünme dilimi).
 STOCK_BREAK_LIMIT = Decimal("0.20")
 BREAK_EXCLUSION_BARS = WEEKS_52_BARS
 
