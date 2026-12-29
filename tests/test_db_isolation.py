@@ -322,3 +322,43 @@ def test_lost_connection_on_postgres_stops_the_scan_at_once(world, db, monkeypat
     assert after == [], f"kesintiden sonra tarama sürdü: {after}"
     scored = [r.getMessage() for r in caplog.records if "puanlanamadı" in r.getMessage()]
     assert scored == [], f"kesinti varlık hatası diye yutuldu: {scored}"
+
+
+# --- Bölünme dilimi: kırılma kaydı birikmez (gerçek Postgres) ----------------------------
+
+
+def test_repeated_scans_keep_one_price_break_row_in_postgres(world, db) -> None:
+    """Aynı kırılmayla 3 ardışık tarama (her biri commit): o varlık için tek price_break
+    satırı, excluded_until NULL. Tekillik migration 0002'deki uq_quality_asset_date_type
+    kısıtından ve on_conflict_do_nothing'den gelir; şema alembic head ile kurulur."""
+    from datetime import timedelta
+
+    from tests.test_price_break import CVKMD, _bars
+
+    series = _bars(400, {100: CVKMD}, end=BIST_DAY)
+    session, repo, ids = world.build({"CVKMD.IS": series, "AAA.IS": _signal()})
+    for _ in range(3):
+        stats = _scan_isolated(repo)
+        session.commit()
+        assert stats.errors == []
+    with db.connect() as conn:
+        rows = conn.execute(
+            text(
+                "SELECT asset_id, issue_date, excluded_until, details->>'kalan_mum' "
+                "FROM data_quality_issues WHERE issue_type = 'price_break'"
+            )
+        ).all()
+        constraints = conn.execute(
+            text(
+                "SELECT contype, pg_get_constraintdef(oid) FROM pg_constraint "
+                "WHERE conrelid = 'data_quality_issues'::regclass ORDER BY contype, conname"
+            )
+        ).all()
+    assert [(r[0], r[1], r[2]) for r in rows] == [(ids["CVKMD.IS"], BIST_DAY - timedelta(days=99), None)]
+    assert rows[0][3] == "152"
+    kinds = {kind for kind, _definition in constraints}
+    assert kinds == {"f", "p", "u"}  # FK, PK, UNIQUE; CHECK yok
+    assert any(
+        kind == "u" and definition == "UNIQUE (asset_id, issue_date, issue_type)"
+        for kind, definition in constraints
+    )

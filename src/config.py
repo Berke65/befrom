@@ -50,6 +50,12 @@ CRYPTO_JUMP_LIMIT = Decimal("0.25")
 CROSSCHECK_MAX_DIFF = Decimal("0.01")
 CROSSCHECK_COINGECKO_MAX_DIFF = Decimal("0.03")
 SUSPICIOUS_EXCLUSION_SESSIONS = 5
+# Hissede düzeltilmemiş bölünme/bedelsiz ya da veri hatası: |kapanış değişimi| bunu AŞARSA
+# kırılmadır; en yeni kırılma, kırılma mumu dahil son BREAK_EXCLUSION_BARS mumun içindeyken
+# varlık puanlanmaz ve rastgele havuza girmez (göstergelerin en uzun penceresi 252 mum).
+# Eşik %20 geçici: canlı veritabanı sorgularından sonra kesinleşecek (ROADMAP, bölünme dilimi).
+STOCK_BREAK_LIMIT = Decimal("0.20")
+BREAK_EXCLUSION_BARS = WEEKS_52_BARS
 
 # Bütçe
 MAX_SIGNAL_COUNT = 5

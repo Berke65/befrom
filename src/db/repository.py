@@ -496,6 +496,26 @@ class Repository:
             for asset_id, symbol, kind, issue_type, issue_day, details in rows
         ]
 
+    def list_break_issues(self) -> list[tuple[int, str, str, date, dict]]:
+        """price_break kayıtları (bölünme dilimi): (asset_id, sembol, tür, kırılma günü, ayrıntı).
+        Tarih sınırı yok; açık pozisyon uyarısı tekrarı mark_notice_once ile önler."""
+        rows = self.session.execute(
+            select(
+                DataQualityIssue.asset_id,
+                Asset.symbol,
+                Asset.asset_type,
+                DataQualityIssue.issue_date,
+                DataQualityIssue.details,
+            )
+            .join(Asset, Asset.id == DataQualityIssue.asset_id)
+            .where(DataQualityIssue.issue_type == "price_break")
+            .order_by(DataQualityIssue.issue_date, Asset.symbol)
+        ).all()
+        return [
+            (int(asset_id), symbol, asset_type_value(kind), issue_day, dict(details or {}))
+            for asset_id, symbol, kind, issue_day, details in rows
+        ]
+
     def tracked_asset_ids(self) -> set[int]:
         """Gölge, rastgele ya da sonuç satırı olan varlıklar (ölçek uyarısı için)."""
         rows = self.session.execute(

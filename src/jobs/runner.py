@@ -83,7 +83,7 @@ from src.validation.fx_check import (
     warning_text,
 )
 from src.validation.fx_check import compare as compare_fx
-from src.validation.quality import QualityIssue, describe, inspect_candles
+from src.validation.quality import PRICE_BREAK, QualityIssue, describe, inspect_candles
 
 logger = logging.getLogger(__name__)
 
@@ -99,6 +99,8 @@ class ScanStats:
     outgoing: list[Outgoing] = field(default_factory=list)
     deferred: bool = False
     created_signal_ids: list[int] = field(default_factory=list)
+    break_blocked: list[str] = field(default_factory=list)
+    """İlk günü geçmiş kırılma engelliler: özette tek kısa satır (bölünme dilimi)."""
 
 
 @dataclass
@@ -142,6 +144,8 @@ def _dedupe(assets: list[Asset]) -> list[Asset]:
 QUALITY_STAGE = "kalite_kayit"
 PRICE_STORE_STAGE = "fiyat_kayit"
 DELAY_STAGE = "gecikme"
+BREAK_NOTICE_STAGE = "kirilma_uyari"
+BREAK_SHORT_LABEL = "Kırılma engeli (olası bölünme)"
 WAITING_STAGES = frozenset({PRICE_STORE_STAGE, DELAY_STAGE})
 
 
@@ -278,6 +282,50 @@ def scale_warnings(repo: Repository, day: date, asset_types: list[str]) -> list[
     return rows
 
 
+OPEN_PAPER = frozenset({"waiting_entry", "open"})
+
+
+def break_warnings(repo: Repository, today: date, asset_types: list[str]) -> list[dict]:
+    """Açık pozisyonun varlığında, pozisyondan SONRA kırılma (price_break) varsa bir kez uyarı.
+
+    Gölge ve rastgele: durum waiting_entry/open ve kırılma günü > signal_date. Gerçek
+    pozisyon: kırılma günü > dönem başı (stop uyarılarındaki dönem). Gün sınırı yok;
+    tekrarını mark_notice_once önler. Ölçüm değişmez (bilinen sınır: sahte stop)."""
+    latest: dict[int, tuple[str, str, date, dict]] = {}
+    for asset_id, symbol, asset_type, day, details in repo.list_break_issues():
+        if asset_type not in asset_types:
+            continue
+        if asset_id not in latest or day > latest[asset_id][2]:
+            latest[asset_id] = (symbol, asset_type, day, details)
+    if not latest:
+        return []
+    holders: list[tuple[str, int, int]] = []
+    for book in ("shadow", "random"):
+        for state in repo.list_paper(book):
+            found = latest.get(state.asset_id)
+            if found and state.status in OPEN_PAPER and found[2] > state.signal_date:
+                holders.append((book, int(state.position_id), state.asset_id))
+    for candidate in repo.stop_candidates(asset_types, today):
+        found = latest.get(candidate.asset_id)
+        if found and found[2] > candidate.episode_start:
+            holders.append(("real", int(candidate.episode_tx_id), candidate.asset_id))
+    rows: list[dict] = []
+    for book, position_id, asset_id in holders:
+        symbol, asset_type, day, details = latest[asset_id]
+        if not repo.mark_notice_once(f"break_open_{book}_{position_id}_{day.isoformat()}", day.isoformat()):
+            continue
+        pct = Decimal(str(details.get("change_pct", "0"))).quantize(Decimal("0.1"))
+        rows.append({
+            "symbol": display_name(symbol, asset_type),
+            "message": (
+                f"fiyat {day.strftime('%d.%m.%Y')} günü %{format(pct, 'f').replace('.', ',')} kırıldı "
+                "(olası bölünme); açık pozisyonun stopu ve sonucu sahte olabilir, ölçüm değişmedi, "
+                "KAP'tan kontrol et"
+            ),
+        })
+    return rows
+
+
 def _stocks_are_behind(
     repo: Repository, assets: list[Asset], now: datetime, errors: list[dict]
 ) -> bool:
@@ -367,6 +415,16 @@ def _scan(
 
     place_random(repo, settings.budget_try, created, eligible, holdings)
     stats.warnings.extend(scale_warnings(repo, today, asset_types))
+    if stats.break_blocked:
+        stats.warnings.append({"symbol": BREAK_SHORT_LABEL, "message": ", ".join(stats.break_blocked)})
+    try:
+        with repo.session.begin_nested():
+            open_breaks = break_warnings(repo, today, asset_types)
+        stats.warnings.extend(open_breaks)
+    except Exception as exc:
+        stats.errors.append(
+            _isolated_failure(repo, exc, "-", BREAK_NOTICE_STAGE, "kırılma uyarısı okunamadı")
+        )
 
     elapsed = max(0, round(time.monotonic() - started))
     inconsistent = [
@@ -428,6 +486,8 @@ def _remember_issues(
     yok, "sorun bulundu" uyarısı yine yazılır, ayrıca kalite_kayit hatası; savepoint'te
     okunan engel tarihi geri alınınca kullanılmaz (yalnız hata satırı kalır)."""
     until = None
+    breaks = [issue for issue in issues if issue.issue_type == PRICE_BREAK]
+    fresh: set[date] = set()
     try:
         with repo.session.begin_nested():
             for issue in issues:
@@ -438,6 +498,10 @@ def _remember_issues(
                     details=issue.details,
                     excluded_until=issue.excluded_until,
                 )
+            for issue in breaks:
+                day = issue.issue_date.isoformat()
+                if repo.mark_notice_once(f"break_{asset.id}_{day}", day):
+                    fresh.add(issue.issue_date)
             if not issues:
                 until = repo.exclusion_until(asset.id, today)
     except Exception as exc:
@@ -448,9 +512,16 @@ def _remember_issues(
         )
         if not issues:
             return
+        fresh = {issue.issue_date for issue in breaks}  # ilk gün mü bilinmiyor: tam satır
     label = display_name(asset.symbol, asset_type_value(asset.asset_type))
+    if any(issue.issue_date not in fresh for issue in breaks):
+        stats.break_blocked.append(label)
+    shown = [issue for issue in issues if issue.issue_type != PRICE_BREAK or issue.issue_date in fresh]
+    if issues and not shown:
+        logger.info("%s sinyal dışı: kırılma engeli sürüyor", asset.symbol)
+        return
     if issues:
-        message = "; ".join(describe(issue) for issue in issues)
+        message = "; ".join(describe(issue) for issue in shown)
     else:
         stamp = until.strftime("%d.%m.%Y") if until else ""
         message = f"{stamp} tarihine kadar sinyal yok"

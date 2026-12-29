@@ -280,6 +280,18 @@ class MemoryRepository:
             )
         return sorted(found, key=lambda item: (item[4], item[1], item[3]))
 
+    def list_break_issues(self) -> list[tuple[int, str, str, date, dict]]:
+        found = []
+        for issue in self.issues:
+            if issue["issue_type"] != "price_break":
+                continue
+            asset = next(item for item in self.assets if item.id == issue["asset_id"])
+            found.append((
+                asset.id, asset.symbol, asset_type_value(asset.asset_type),
+                issue["issue_date"], dict(issue["details"]),
+            ))
+        return sorted(found, key=lambda item: (item[3], item[1]))
+
     def tracked_asset_ids(self) -> set[int]:
         return {signal.asset_id for signal in self.signals} | {
             row.state.asset_id for row in self.paper

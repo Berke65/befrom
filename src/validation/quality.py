@@ -8,8 +8,10 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 from src.config import (
+    BREAK_EXCLUSION_BARS,
     CRYPTO_JUMP_LIMIT,
     SILVER_JUMP_LIMIT,
+    STOCK_BREAK_LIMIT,
     STOCK_JUMP_LIMIT,
     SUSPICIOUS_EXCLUSION_SESSIONS,
     TIMEZONE,
@@ -18,6 +20,8 @@ from src.data.types import Candle
 from src.validation.calendar import add_sessions, session_date
 
 logger = logging.getLogger(__name__)
+
+PRICE_BREAK = "price_break"
 
 
 @dataclass(frozen=True)
@@ -78,6 +82,55 @@ def _bad_price(value: Decimal) -> bool:
     if value.is_nan():
         return True
     return value <= 0
+
+
+def _change(previous: Candle, current: Candle) -> Decimal | None:
+    """Ardışık kapanış değişimi (işaretli); hesaplanamazsa None."""
+    if previous.close <= 0 or current.close <= 0 or previous.close.is_nan() or current.close.is_nan():
+        return None
+    return current.close / previous.close - 1
+
+
+def _is_break(previous: Candle, current: Candle) -> bool:
+    change = _change(previous, current)
+    return change is not None and abs(change) > STOCK_BREAK_LIMIT
+
+
+def price_break(candles: list[Candle]) -> QualityIssue | None:
+    """Hissede en yeni kırılma (|değişim| > STOCK_BREAK_LIMIT), kırılma mumu dahil son
+    BREAK_EXCLUSION_BARS mumun içindeyse kayıt; değilse None.
+
+    Sayım varlığın kendi mumlarıyla yapılır, takvime bakılmaz. Engel her taramada bu
+    hesapla yeniden üretilir; kayıt excluded_until=None ile yazılır (veritabanında tarihli
+    engel kalmaz; Yahoo kırılmayı düzeltirse engel kendiliğinden kalkar). Tahmini bitiş
+    yalnız mesaj içindir: takvim hesaplayamazsa None, tarama düşmez."""
+    for index in range(len(candles) - 1, 0, -1):
+        previous, current = candles[index - 1], candles[index]
+        if not _is_break(previous, current):
+            continue
+        bars = len(candles) - index
+        if bars > BREAK_EXCLUSION_BARS:
+            return None
+        remaining = BREAK_EXCLUSION_BARS - bars
+        try:
+            estimate: str | None = add_sessions(candles[-1].date, remaining).isoformat()
+        except Exception:  # noqa: BLE001 - tahmin yalnız mesaj içindir
+            logger.warning("Kırılma engelinin tahmini bitişi hesaplanamadı", exc_info=True)
+            estimate = None
+        change = _change(previous, current)
+        return QualityIssue(
+            issue_type=PRICE_BREAK,
+            issue_date=current.date,
+            details={
+                "previous_close": format(previous.close, "f"),
+                "close": format(current.close, "f"),
+                "change_pct": format((change * Decimal("100")).quantize(Decimal("0.0001")), "f"),
+                "kalan_mum": remaining,
+                "tahmini_bitis": estimate,
+            },
+            excluded_until=None,
+        )
+    return None
 
 
 def _local_today(now: datetime) -> date:
@@ -146,6 +199,11 @@ def inspect_candles(
             )
         )
 
+    if asset_type == "stock":
+        found = price_break(candles)
+        if found is not None:
+            issues.append(found)
+
     limit = _jump_limit(asset_type)
     for index, (previous, current) in enumerate(zip(candles, candles[1:], strict=False), start=1):
         pair_limit = limit
@@ -153,6 +211,8 @@ def inspect_candles(
             pair_limit = silver_jump_limit(candles, index)
         if previous.close <= 0 or current.close <= 0 or previous.close.is_nan() or current.close.is_nan():
             continue
+        if asset_type == "stock" and _is_break(previous, current):
+            continue  # kırılma: price_break kuralı (tek kayıt, en yenisi)
         change = abs(current.close / previous.close - 1)
         if change <= pair_limit:
             continue
@@ -224,6 +284,18 @@ def describe(issue: QualityIssue) -> str:
         return (
             f"kapanış %{_pct_text(issue.details['change_pct'], '0.0001')} değişti, "
             f"{until} tarihine kadar sinyal yok"
+        )
+    if issue.issue_type == PRICE_BREAK:
+        estimate = issue.details.get("tahmini_bitis")
+        end = (
+            "tahmini bitiş ~" + date.fromisoformat(estimate).strftime("%d.%m.%Y")
+            if estimate
+            else "tahmini bitiş hesaplanamadı"
+        )
+        return (
+            f"kapanış %{_pct_text(issue.details['change_pct'], '0.1')} değişti "
+            f"(olası bölünme/bedelsiz ya da veri hatası); "
+            f"{BREAK_EXCLUSION_BARS} mum boyunca sinyal yok, {end}"
         )
     if issue.issue_type == "price_divergence":
         left = issue.details.get("left_source") or "Binance"
