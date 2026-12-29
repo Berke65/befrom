@@ -13,7 +13,7 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 | F3-f: gerçek veriyle tek koşu | bitti (26.12): hisse kararsız, kripto kararsız |
 | Savepoint dilimi (bilinen 1 ve 7: tek veritabanı hatası taramayı düşürmesin) | main'de (a78db0a) |
 | Bölünme dilimi (düzeltilmemiş bölünmelerin canlı taramaya etkisi) | main'de (c16deff) |
-| Kural geliştirme (v2) | plan onaylandı (29.12.2026); ön kayıt docs/BACKTEST_V2.md (D0, test/v2-plan, main'e alınmadı); gerçek koşu en geç 28.02.2027 |
+| Kural geliştirme (v2) | ön kayıt onaylandı (30dd40d); D1 kurallar ✅ (6be2ace), D2 motor ve ölçüm ✅ (30.12.2026, bu commit); test/v2-plan, main'e alınmadı; gerçek koşu en geç 28.02.2027 |
 | Faz 3'ün geri kalanı (kural ağırlıkları, öğrenme), Faz 4 (panel) | bekliyor |
 
 **F3-f sonucu:** hisse kararsız, kripto kararsız (gümüşe hüküm verilmez).
@@ -25,7 +25,9 @@ kaydı" ve backtest/results/51935948748/report.md.
 1. ✅ Bölünme dilimi main'de (c16deff).
 2. Kural geliştirme (v2): D0a ✅ ve D0 ✅ (29.12.2026, 68b213e; test/v2-plan, main'e
    alınmadı). Ön kayıt onaylandı, tanımlar dondu (29.12.2026; iki düzeltme: §14 deneme
-   kaydı hükümden sonra, §7 sırada kırılma payı ≤ %5). Sırada D1 (kurallar, yalnız sentetik veri), ayrı talimatla. Sonra geç giriş.
+   kaydı hükümden sonra, §7 sırada kırılma payı ≤ %5; 30dd40d). D1 kurallar ✅ (6be2ace),
+   D2 motor ve ölçüm ✅ (30.12.2026, bu commit; yalnız sentetik veri). Sırada D3 (bootstrap,
+   hüküm, rapor), ayrı talimatla. Sonra geç giriş.
 
 **Bölünme dilimi (29.12.2026, main'de, c16deff):** hissede |kapanış değişimi|
 %20'yi aşan en yeni kırılma, kırılma mumu dahil son 252 mumun içindeyken varlık
@@ -974,7 +976,7 @@ az 50 resmi sonuç.
 - [x] Ön kayıt plan onayı (29.12.2026) ve D0a ✅ + D0 ✅ (29.12.2026, 68b213e;
       test/v2-plan, main'e alınmadı). Ön kayıt: docs/BACKTEST_V2.md (tek başına
       yeterli; sonuç görülmeden sabitlendi, getiri hesaplanmadı, deneme koşusu yok).
-      * Ön kayıt onaylandı, tanımlar dondu (29.12.2026, docs commit'i bu commit). İki
+      * Ön kayıt onaylandı, tanımlar dondu (29.12.2026, 30dd40d). İki
         düzeltme (Değişiklik kaydı): §14 teknik hatalı denemeler belgeye hüküm
         üretildikten sonra topluca yazılır (o zamana kadar kayıt GitHub koşu geçmişi;
         kod dondurma bozulmasın), fixes.json kuralı aynı; §7 sıranın ilerlemesi için
@@ -1013,6 +1015,41 @@ az 50 resmi sonuç.
         ve workflow → D5 main ve PROVA, v2 dondurma → D6 tek gerçek koşu (en geç
         28.02.2027; v1 artifact süresi dolmuşsa DUR) → D7 (yalnız GEÇTİ ya da
         İZLEMEYE DEĞER) canlı sessiz izleme planı.
+- [x] D1 kurallar ✅ (29.12.2026, 6be2ace; test/v2-plan): karar günü, havuz, 12-1 göreli
+      güç, XU100 rejimi, K1/K2/K3 seçimi (src/backtest/v2/rules.py); saf fonksiyonlar, yalnız
+      sentetik veri. Kural parmak izi 2dabd5cc… değişmedi.
+- [x] D2 motor ve ölçüm ✅ (30.12.2026, bu commit; test/v2-plan, main'e alınmadı; yalnız
+      sentetik veri, gerçek paket açılmadı, getiri hesaplanmadı).
+      * src/backtest/v2/engine.py, measure.py, output.py. Kararlar birimlerin karar
+        günlerinin birleşimi için bir kez (777 gün); K1, K2, K3 ve hüküm/tekrar ayrı birim.
+        Ölçüm canlı measure_horizon (D2 için c = 0,0045 ile ikinci çağrı), D1 mevduatı canlı
+        deposit_return_pct, rastgele canlı pick_random + v1 draw_seed; kopya formül yok.
+      * Duyarlılıklar tek Variant kuralıyla sinyale ve rastgeleye: ana, D1, D2, D3, B1.
+        Düşen (adet/harcama 0), ölçülemeyen ve tutma kırılmasıyla çıkan ayrı sayılır;
+        kırılma payı = kırılma / ölçülebilir. Çıktı: birim başına signals.csv (düşenler
+        dahil, durum sütunuyla), days.csv, randoms.csv, manifest.json; bütün ya da hiç
+        yazılır, bayt bayt deterministik.
+      * Okuma kararları (ön kayıtla çelişmez, v1'den farklı): tutma kırılması yuvarlanmamış
+        değişimle ve canlı kırılma tanımıyla (quality._change) karşılaştırılır (v1 sıçrama
+        duyarlılığı 4 haneye yuvarlıyordu); rastgele stop sinyaldeki gibi 8 haneye
+        yuvarlanır ve rastgelede adet 0 düşer (§3.7; v1 rastgelede ikisi de yoktu).
+        Mevduat oranları [giriş − 21 gün, çıkış] aralığına dilimlenir (tam listeyle eşit, test).
+      * Bulgu: dönem sonu ölçülebilirlikten değil ön kayıttaki 18.12 kuralından gelir;
+        2026-11-23 (K1) ve 2026-09-28 (K3) kararları veride ölçülebilir olurdu (çıkış 21.12 /
+        22.12) ama birim dışındadır. 2026-11-30 ve 2026-10-05 ufku kesimi aşar, ölçülemez.
+      * Testler: elle hesaplanmış örnek; motorun yardımcılarını kullanmayan yavaş ikinci hesapla
+        her sinyal ve varyantta tam eşitlik (R_D, rastgele ve mevduat farkı); K3 hep "horizon";
+        K2 kapalı haftada sinyal ve rastgele yok; %20 / %20,01 ve %10,5 / %10,51 sınırları
+        sinyalde ve rastgelede ayrı; 20. / 60. seans sınırları; ileriye bakma; varlık sırası
+        bayt eşitliği; sızıntı (v1 testinin v2 motoruyla tekrarı). Bilinen cevap (K1, tohum
+        101, 14 hisse, 26 hafta, 50 tekrar): saf rastgele t = −0,02, +%1 kayma t = 9,99,
+        −%1 kayma t = −14,36; düşüş rejiminde K2 sinyali 0.
+      * Bozma denemesi (geçici, geri alındı): komisyon, rastgele havuzu, kırılma sınırı,
+        rastgelede kırılma dışlaması, rastgelede adet 0, stopaj, K3 ufku, yarım çıktı: 8/8
+        yakalandı (adet 0 bozması ilk denemede kaçtı, test sıkılaştırıldı).
+      * Süre (sentetik, 100 hisse, 1000 tekrar, yerel tek süreç): karar 0,83 sn/gün, ölçüm ve
+        rastgele 0,35 sn/gün → 777 karar günü ≈ 15 dk; GitHub runner'ında ~2 katı bekleniyor
+        (doğrulanmadı). Karar günleri bağımsız: gerekirse D4'te paralel koşturulabilir.
 
 ## Faz 4: Panel
 - [ ] Telegram Mini App (Cloudflare, ücretsiz), Streamlit yerine
