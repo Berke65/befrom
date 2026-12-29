@@ -23,8 +23,9 @@ kaydı" ve backtest/results/51935948748/report.md.
 
 **Sıradaki adımlar:**
 1. ✅ Bölünme dilimi main'de (c16deff).
-2. Kural geliştirme (v2): D0a ✅ ve D0 ✅ (29.12.2026, bu commit; test/v2-plan, main'e
-   alınmadı). Sırada D1 (kurallar, yalnız sentetik veri), ayrı talimatla. Sonra geç giriş.
+2. Kural geliştirme (v2): D0a ✅ ve D0 ✅ (29.12.2026, 68b213e; test/v2-plan, main'e
+   alınmadı). Ön kayıt onaylandı, tanımlar dondu (29.12.2026; iki düzeltme: §14 deneme
+   kaydı hükümden sonra, §7 sırada kırılma payı ≤ %5). Sırada D1 (kurallar, yalnız sentetik veri), ayrı talimatla. Sonra geç giriş.
 
 **Bölünme dilimi (29.12.2026, main'de, c16deff):** hissede |kapanış değişimi|
 %20'yi aşan en yeni kırılma, kırılma mumu dahil son 252 mumun içindeyken varlık
@@ -970,9 +971,14 @@ az 50 resmi sonuç.
 - [ ] Yeni ön kayıt ve önceden yazılmış başarı eşiği (sonuç görülmeden).
 - Not: 2012-2020 ve 2021-2026 sonuçları görüldüğü için bu dönemlerde yapılacak bir
   test tam temiz sınav sayılmaz. En temiz sınav bundan sonraki canlı günlerdir.
-- [x] Ön kayıt plan onayı (29.12.2026) ve D0a ✅ + D0 ✅ (29.12.2026, bu commit;
+- [x] Ön kayıt plan onayı (29.12.2026) ve D0a ✅ + D0 ✅ (29.12.2026, 68b213e;
       test/v2-plan, main'e alınmadı). Ön kayıt: docs/BACKTEST_V2.md (tek başına
       yeterli; sonuç görülmeden sabitlendi, getiri hesaplanmadı, deneme koşusu yok).
+      * Ön kayıt onaylandı, tanımlar dondu (29.12.2026, docs commit'i bu commit). İki
+        düzeltme (Değişiklik kaydı): §14 teknik hatalı denemeler belgeye hüküm
+        üretildikten sonra topluca yazılır (o zamana kadar kayıt GitHub koşu geçmişi;
+        kod dondurma bozulmasın), fixes.json kuralı aynı; §7 sıranın ilerlemesi için
+        önceki adayın kırılma payı da ≤ %5.
       * D0a paket yoklaması (yalnız tarih sayıldı, fiyat/getiri okunmadı): v1 paketi
         51931110484 özeti 6afd7489…5a67 tuttu, 115 dosya özeti aynı. XU100 7363 mum
         (1997-07-01..2026-12-22); her karar gününde [D−2 yıl, D) içinde en az 491 mum

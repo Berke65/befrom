@@ -277,8 +277,11 @@ görüldü.
 ## 7. Çoklu aday ve hata payı
 
 - **Rastgele ölçütü, sabit sıra K1 → K2 → K3, her biri %95 aralıkla.**
-  - K2'nin rastgele ölçütü yalnız K1 en az 300 resmi sonuca sahipse ve K1'in rastgele
-    alt sınırı > 0 ise sınanır.
+  - ~~K2'nin rastgele ölçütü yalnız K1 en az 300 resmi sonuca sahipse ve K1'in rastgele
+    alt sınırı > 0 ise sınanır.~~ (29.12.2026, koşudan önce değişti; bkz. Değişiklik
+    kaydı)
+  - K2'nin rastgele ölçütü yalnız üçü birden sağlanırsa sınanır: K1 en az 300 resmi
+    sonuca sahip, K1'in kırılma payı ≤ %5 (§3.5) ve K1'in rastgele alt sınırı > 0.
   - K3 için aynı şart K2'den aranır.
   - Sıra kırılınca kalan adaylar SINANMADI olur.
   - Sıra yalnız ana hesapla (duyarlılıksız) ilerler; mevduat sırayı etkilemez.
@@ -463,7 +466,13 @@ Yakalanabilir en küçük fark %80 güçle hesaplandı:
 - **Teknik hata:** hüküm artifact'ı yüklenmeden önceki her düşüş (çökme, zaman aşımı,
   iptal, runner hatası, artifact indirme hatası).
   - Yalnız bu durumda aynı kod ve parametrelerle tekrarlanır.
-  - Her deneme (tarih, koşu numarası, deneme, commit, hata) bu belgeye kaydedilir.
+  - ~~Her deneme (tarih, koşu numarası, deneme, commit, hata) bu belgeye kaydedilir.~~
+    (29.12.2026, koşudan önce değişti; bkz. Değişiklik kaydı)
+  - Teknik hatayla düşen denemeler bu belgeye hüküm üretildikten SONRA, topluca yazılır
+    (tarih, koşu numarası, deneme, commit, hata). O zamana kadar kayıt GitHub koşu
+    geçmişidir. Sebep: kod dondurma aralığında bu belgeyi değiştirmek dondurmayı bozar
+    (o aralıkta yalnız `backtest/v2/frozen.json` değişebilir). Kod hatası istisnasındaki
+    `backtest/v2/fixes.json` kuralı aynı kalır.
   - Hüküm işi düşerse sinyal, getiri ya da ara sonuç hiçbir log ya da artifact'a
     yazılmaz; hata yalnız sınıf ve konumla görünür.
 - **Hüküm üretilmiş sayılır:** prova olmayan bir v2 koşusunun herhangi bir denemesinde
@@ -574,3 +583,13 @@ Gerekçe olarak anılır; hiçbir eşik bu kaynaklardaki sayılarla ayarlanmadı
 ## Değişiklik kaydı
 
 - 29.12.2026: ilk sürüm (ön kayıt; hiçbir v2 sonucu görülmedi, deneme koşusu yok).
+- 29.12.2026 (kullanıcı onayıyla iki düzeltme; koşudan önce, hiçbir v2 sonucu
+  görülmedi, kod yazılmadı):
+  1. §14 teknik hata kaydı: denemeler bu belgeye her denemeden sonra değil, hüküm
+     üretildikten SONRA topluca yazılır; o zamana kadar kayıt GitHub koşu geçmişidir.
+     Sebep: kod dondurma aralığında yalnız `backtest/v2/frozen.json` değişebilir; belgeyi
+     her denemede değiştirmek dondurmayı bozardı. `fixes.json` kuralı değişmedi.
+  2. §7 sabit sıra: sıranın ilerlemesi için önceki adayın kırılma payının da ≤ %5
+     olması şart (n ≥ 300 ve rastgele alt ucu > 0 aynı). Sebep: kırılma payı > %5 olan
+     aday §9 gereği KARARSIZ (veri) olur; verisi kirli sayılan bir adayın rastgele
+     sonucu sıradaki adayların sınanmasını açmamalı.
