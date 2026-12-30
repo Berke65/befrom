@@ -22,6 +22,18 @@ from src.backtest.v2 import lock_v2, run
 
 ROOT = Path(__file__).resolve().parents[1]
 
+# Kodun okuduğu koşu ortamı. CI'da doludur, yerelde boş: testler ikisinde de aynı sonucu vermeli.
+_RUN_ENV = ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_SHA", "GITHUB_STEP_SUMMARY")
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _fixed_run_environment():
+    """Modül boyunca GITHUB_* boş: CI'daki gerçek koşu bilgisi kayıtlara ve beklentilere sızmaz."""
+    with pytest.MonkeyPatch.context() as mp:
+        for name in _RUN_ENV:
+            mp.delenv(name, raising=False)
+        yield
+
 
 def cli(*args: str) -> int:
     return run.main([str(a) for a in args])
@@ -219,6 +231,27 @@ def test_attempt_refuses_a_pre_record_that_does_not_match(tmp_path, capfd):
     assert cli("attempt", "--kind", "prova", "--data", d / "bundle", "--expect", d / "expect.json", "--pre", pre,
                "--out", tmp_path / "a") == 2
     assert "ön kayıt ile doğrulanan paket uyuşmuyor (data_sha256)" in capfd.readouterr().err
+
+
+def test_attempt_refuses_a_pre_record_from_another_run(tmp_path, monkeypatch, capfd):
+    """Paket aynı, koşu başka: ön kayıt bu koşunun GITHUB_RUN_ID'sini taşımalı."""
+    d = tmp_path / "d"
+    assert cli("prova-data", "--size", "kucuk", "--out", d) == 0
+    monkeypatch.setenv("GITHUB_RUN_ID", "111")
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
+    assert cli("attempt", "--kind", "prova", "--data", d / "bundle", "--expect", d / "expect.json",
+               "--out", tmp_path / "a") == 0
+    record = json.loads((tmp_path / "a" / "attempt.json").read_text(encoding="utf-8"))
+    assert (record["run_id"], record["run_attempt"]) == (111, 1)
+    pre = tmp_path / "pre.json"
+    pre.write_text(json.dumps(record), encoding="utf-8")
+    assert cli("attempt", "--kind", "prova", "--data", d / "bundle", "--expect", d / "expect.json", "--pre", pre,
+               "--out", tmp_path / "b") == 0
+    pre.write_text(json.dumps({**record, "run_id": 222}), encoding="utf-8")
+    capfd.readouterr()
+    assert cli("attempt", "--kind", "prova", "--data", d / "bundle", "--expect", d / "expect.json", "--pre", pre,
+               "--out", tmp_path / "c") == 2
+    assert "ön kayıt ile doğrulanan paket uyuşmuyor (run_id)" in capfd.readouterr().err
 
 
 def test_tampered_bundle_file_is_refused_before_the_engine(tmp_path, capfd):

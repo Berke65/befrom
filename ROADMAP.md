@@ -1146,6 +1146,12 @@ az 50 resmi sonuç.
         gerçek ön kayıt, workflow (secret, eşzamanlılık iptali, push tetiği, geniş izin, provada gerçek
         paket). "Prova gerçek kaydı okur" ilk denemede kaçtı (depoda kayıt yok, açma görünmüyordu); test
         sahte kayıt ve kilit dosyaları varken koşacak şekilde sıkılaştırıldı.
+      * CI düzeltmesi (30.12.2026, Test #89: 1 kaldı): test_attempt_refuses_a_pre_record_that_does_not_match
+        yerelde geçip CI'da düştü; CI'da GITHUB_RUN_ID dolu olduğu için ön kayıttaki run_id: null önce
+        uyuşmadı (run_id), beklenen data_sha256'ya hiç gelinmedi. Kod değişmedi; tests/test_v2_run.py
+        modül boyunca GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT, GITHUB_SHA, GITHUB_STEP_SUMMARY'yi boşaltır;
+        run_id uyuşmazlığı için ayrı test eklendi. Öteki v2 testleri (lock testleri ortamı kendisi
+        veriyor) GITHUB_* doluyken de yeşil. Ders: v2 testleri GITHUB_* doluyken de koşturulur.
       * D4 okuma kararları (belge yazmadığı ya da prompt'la ayrıştığı için seçildi; onay bekliyor):
         1) Son tarih Türkiye günüyle; hesap yapan her deneme (guard ve hukum) için; rapor ve RAPOR
            için değil. 28.02.2027 dahil, 01.03.2027 00:00 TR'den sonra RET ("DUR, karar kullanıcıda").
@@ -1271,6 +1277,8 @@ Bu notlar v2 bitmeden ele alınmaz; v2'ye eklenmez.
   hesabında.
 - Slot, planlanan andan hesaplanır, çalışmanın başladığı andan değil.
 - Testler gerçek saate ve canlı veriye bağlı olamaz; saat parametreyle verilir.
+- Testler koşu ortamına (GITHUB_RUN_ID, GITHUB_SHA vb.) bağlı olamaz; v2 testleri yerelde
+  GITHUB_* boşken ve sahte değerlerle doluyken iki kez koşturulur (D4, Test #89).
 - Arife (21.12 rapor, düzeltme yok): holidays.country_holidays("TR") varsayılan
   olarak yalnız 'public' kategorisini verir; arifeler 'half_day'
   kategorisinde (19.03, 26.05, 28.10.2026; 08.03, 15.05, 28.10.2027). Python
