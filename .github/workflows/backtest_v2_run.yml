@@ -8,6 +8,7 @@ run-name: ${{ inputs.tur == 'gercek' && 'GERÇEK' || inputs.tur == 'rapor' && 'R
 #   her işin başında ve paket indirilmeden önce.
 # - RAPOR: hesap yok; kaynak gerçek koşunun hükmünden rapor, verdict.json bayt bayt aynı olmalı.
 # Hiçbir secret ve veritabanı adresi verilmez; hesap ağsız ve sessizdir (src/backtest/v2/run.py).
+# Paket sürümleri requirements-backtest-v2.txt ile sabit (pip -c); her hesaptan önce denetlenir.
 # Sıra: guard → hukum (hüküm artifact'ı son adım) → rapor.
 # Süre (sentetik, tam boyut, yerel tek süreç): bkz. ROADMAP D4. Sınır: guard 30, hukum 180, rapor 15 dk.
 
@@ -61,9 +62,12 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-backtest-v2.txt
 
-      - name: Bağımlılıklar
-        run: pip install -r requirements.txt
+      - name: Bağımlılıklar (v2 sürümleri sabit)
+        run: pip install -r requirements.txt -c requirements-backtest-v2.txt
 
       - name: Kilit (paket açılmadan önce)
         env:
@@ -121,9 +125,12 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-backtest-v2.txt
 
-      - name: Bağımlılıklar
-        run: pip install -r requirements.txt
+      - name: Bağımlılıklar (v2 sürümleri sabit)
+        run: pip install -r requirements.txt -c requirements-backtest-v2.txt
 
       - name: Kilit (paket açılmadan önce)
         env:
@@ -197,9 +204,12 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-backtest-v2.txt
 
-      - name: Bağımlılıklar
-        run: pip install -r requirements.txt
+      - name: Bağımlılıklar (v2 sürümleri sabit)
+        run: pip install -r requirements.txt -c requirements-backtest-v2.txt
 
       - name: Kilit
         env:

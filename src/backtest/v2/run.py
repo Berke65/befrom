@@ -7,12 +7,16 @@ src.backtest.v2.lock_v2'de, paket indirilmeden önce). RAPOR: hesap yok, rapor k
 Komutlar (hepsi ağsız ve sessiz: v1 safety.guarded, yalnız beyaz liste satırları loga gider):
   prova-data --size tam|kucuk --out D   Sentetik paket D/bundle ve beklenen belge D/expect.json.
   attempt  --kind --data [--expect] [--pre] --out
-           Paketi doğrular (motor çağrılmadan), deneme kaydı attempt.json. Sonuç içermez.
+           Paketi doğrular (motor çağrılmadan; özetler, evren, sonlu fiyat), deneme kaydı attempt.json.
+           Sonuç içermez.
   units    --kind --data [--expect] [--size] --out   Motor: bütün birimler → OUT/units/.
   verdict  --units --out [--attempt] [--data]         verdict.json ve run_manifest.json.
   report   --hukum --out [--summary]
            Hüküm CSV'lerden yeniden hesaplanır; kayıtlı verdict.json ile bayt bayt aynı değilse durur.
   fingerprint                                         v2 kural parmak izi (sabit sentetik piyasa).
+
+Her komut başlamadan kurulu paket sürümleri requirements-backtest-v2.txt ile karşılaştırılır
+(src.backtest.v2.versions); fark varsa bütün kiplerde hesap başlamadan durur (DURDU, kod 2).
 
 Her satır kipi yazar ("PROVA · ", "GERÇEK · "). Hata yalnız aşama, sınıf ve konumla yazılır:
 mesaj, sembol, getiri ve ara sonuç loga gitmez; çıktı klasörü bütün ya da hiç yazılır.
@@ -161,9 +165,26 @@ def load(kind: str, data: Path, expected: dict):
         raise BundleError(f"gerçek evrende 100 hisse bekleniyordu, {len(stocks)} var (§2.2)")
     if XU100_SYMBOL not in checked.raw:
         raise BundleError("XU100 serisi yok")
+    check_finite_prices(checked.raw, [*stocks, XU100_SYMBOL])
     assets = [Asset(id=i, symbol=s, name=s, asset_type=AssetType.stock) for i, s in enumerate(stocks, start=1)]
     series = {s: Series.of(checked.raw[s]) for s in [*stocks, XU100_SYMBOL]}
     return assets, series, checked.rates, checked.sha256
+
+
+def check_finite_prices(raw: dict, symbols: list[str]) -> None:
+    """Motorun okuyacağı serilerde (hisseler ve XU100) açılış, yüksek, düşük ve kapanış sonlu bir
+    sayı olmalı; değilse motor çağrılmadan durur (BundleError: attempt aşamasında, deneme sayılmaz).
+
+    Sebep (D4b, kullanıcı kararı 30.12.2026): NaN fiyat canlı koddan çökertir (quality._change ve
+    evaluation.measure.walk Decimal NaN karşılaştırması); belge §3.2 pencerede NaN'ı havuz dışı
+    sayar, tutma süresinde susar. Gerçek paketi üreten canlı ayrıştırıcı (src/data/stocks.py) NaN
+    fiyatlı satırı atar; temiz pakette sonuç, parametre özeti ve parmak izi değişmez. Hacim hiçbir
+    kuralda yoktur, denetlenmez."""
+    for symbol in symbols:
+        for candle in raw[symbol]:
+            if not all(value.is_finite() for value in (candle.open, candle.high, candle.low, candle.close)):
+                raise BundleError(f"pakette sayı olmayan ya da sonsuz fiyat var: {symbol} {candle.date.isoformat()} "
+                                  "(motor çağrılmadı)")
 
 
 # --- hesap -------------------------------------------------------------------------------
@@ -269,7 +290,7 @@ def attempt_record(kind: str, data: Path, expected: dict, pre: dict | None) -> d
 
 def run_manifest(units: Path, kind: str, size, attempt: dict | None, data: Path | None) -> dict:
     from src.backtest.run import data_summary
-    from src.backtest.v2 import engine
+    from src.backtest.v2 import engine, versions
     from src.backtest.v2.bootstrap_v2 import SEED
     from src.config import MEASURE_VERSION
 
@@ -292,6 +313,7 @@ def run_manifest(units: Path, kind: str, size, attempt: dict | None, data: Path 
         "units": {path.parent.name: hashlib.sha256(path.read_bytes()).hexdigest()
                   for path in sorted(units.glob("*/signals.csv"))},
         "python": platform.python_version(),
+        "packages": versions.report()["packages"],
         "pip_freeze_sha256": sha256_bytes(freeze_list.encode("utf-8")),
         "run_id": os.environ.get("GITHUB_RUN_ID", ""),
         "run_attempt": os.environ.get("GITHUB_RUN_ATTEMPT", ""),
@@ -386,10 +408,12 @@ def main(argv: list[str] | None = None) -> int:
 
     def body() -> int:
         from src.backtest.run import offline
+        from src.backtest.v2 import versions
 
         say(kind, f"aşama {args.command}: başladı")
         try:
             with offline():
+                versions.require()  # hesaptan önce; fark varsa BundleError → DURDU
                 code = _dispatch(args, kind)
         except BundleError as exc:  # doğrulama ya da dosya sorunu: mesaj sonuç içermez
             say(kind, f"DURDU (aşama {args.command}): {exc}")

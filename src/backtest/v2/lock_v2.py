@@ -14,9 +14,10 @@ okunamayan deneme kaydı, git cevabı) RET.
   koşu reddedilir.
 - Her gerçek denemede paket özeti, parametre özeti ve kural parmak izi ilk doğrulanmış
   denemeyle (ve kayıtla) aynı olmalı.
-- Kod dondurma: dondurma commit'i frozen.json'ın eklendiği commit; ondan sonra yalnız bu
-  dosya değişebilir. Kod hatası istisnası: src/backtest/v2/**, tests/** ve
+- Kod dondurma: dondurma commit'i frozen.json'ın eklendiği commit (tek ebeveynli, yalnız bu
+  dosyayı değiştirir); ondan sonra yalnız bu dosya değişebilir. Kod hatası istisnası: src/backtest/v2/**, tests/** ve
   backtest/v2/fixes.json, düşen deneme fixes.json'da kayıtlıysa.
+- Paket sürümleri (requirements-backtest-v2.txt): guard, hukum ve kayit hesaptan önce denetler.
 - Son tarih: gerçek koşu (hesap yapan her deneme) en geç 28.02.2027 (Türkiye günü). v1 paket
   artifact'ı yoksa ya da süresi dolmuşsa DUR, karar kullanıcıda.
 
@@ -68,6 +69,8 @@ HUKUM_JOB = "hukum"
 
 FREEZE_ALLOWED = (FROZEN_FILE,)
 FIX_ALLOWED = ("src/backtest/v2/*", "tests/*", FIXES_FILE)
+COMPUTING_JOBS = ("guard", "hukum", "kayit")
+"""Parametre özeti ya da kural parmak izi hesaplayan işler: önce paket sürümleri denetlenir."""
 REPORT_ALLOWED = ("src/backtest/v2/report.py", "tests/*", "docs/*", "ROADMAP.md", "README.md", LOCK_FILE)
 
 _HEX64 = re.compile(r"[0-9a-f]{64}")
@@ -375,14 +378,20 @@ def check_report_only(runs: list[Run], source_id: int, current: Current, *,
 
 
 def check_code_freeze(added_in: list[str], head_sha: str, *, fixes: list[dict],
-                      diff_since: Callable[[str], set[str]], is_ancestor: Callable[[str, str], bool]) -> list[str]:
-    """Dondurma commit'inden sonra yalnız frozen.json (kayıtlı düzeltmede dar liste) değişebilir."""
+                      diff_since: Callable[[str], set[str]], is_ancestor: Callable[[str, str], bool],
+                      commit_files: Callable[[str], set[str]]) -> list[str]:
+    """Dondurma commit'i yalnız frozen.json'ı ekler; ondan sonra yalnız frozen.json (kayıtlı
+    düzeltmede dar liste) değişebilir. "O commit'ten koşuya kadar" commit'in kendisini de kapsar."""
     if len(added_in) != 1:
         return [f"dondurma commit'i belirlenemedi: {FROZEN_FILE} {len(added_in)} commit'te eklenmiş "
                 "(tam bir tane olmalı)"]
     base = added_in[0]
     if not is_ancestor(base, head_sha):
         return ["dondurma commit'i bugünkü commit'in atası değil"]
+    in_commit = commit_files(base)
+    if in_commit != {FROZEN_FILE}:
+        return [f"dondurma commit'i {FROZEN_FILE} dışında da değişiklik içeriyor (yalnız o dosya olmalı): "
+                f"{sorted(in_commit - {FROZEN_FILE})[:10]}"]
     allowed = FREEZE_ALLOWED + (FIX_ALLOWED if fixes else ())
     outside = _outside(diff_since(base), allowed)
     if outside:
@@ -443,6 +452,16 @@ def git_added_in(path: str = FROZEN_FILE) -> list[str]:
 
 def git_head() -> str:
     return _git("rev-parse", "HEAD").strip()
+
+
+def git_commit_files(sha: str) -> set[str]:
+    """Commit'in tek ebeveynine göre değiştirdiği dosyalar. Birleştirme ya da kök commit →
+    Undetermined (dondurma commit'i tek ebeveynli, yalnız frozen.json'ı ekleyen commit olmalı)."""
+    commits = _git("rev-list", "--parents", "-n", "1", sha).split()
+    if len(commits) != 2:
+        raise Undetermined("dondurma commit'inin tek ebeveyni yok (birleştirme ya da kök commit)")
+    return {line.strip() for line in _git("diff", "--name-only", commits[1], commits[0]).splitlines()
+            if line.strip()}
 
 
 def doc_blob(path: str = DOC_FILE) -> str:
@@ -524,6 +543,15 @@ def main(argv: list[str] | None = None, *, now: datetime | None = None, env=None
     parser.add_argument("--source-run", type=int)
     args = parser.parse_args(argv)
     env = os.environ if env is None else env
+    if args.job in COMPUTING_JOBS:
+        from src.backtest.bundle import BundleError
+        from src.backtest.v2 import versions
+
+        try:
+            versions.require()  # parametre özeti ve parmak izi hesabından önce
+        except BundleError as exc:
+            _say(f"RET: {exc}")
+            return 1
     if args.job == "kayit":
         return _record(Path(args.out or FROZEN_FILE))
     try:
@@ -565,7 +593,7 @@ def _start(job: str, env, current: Current, now: datetime | None, out: Path | No
     record = info["record"]
     fixes = read_fixes()
     decision.reasons += check_code_freeze(git_added_in(), current.head_sha, fixes=fixes, diff_since=git_diff,
-                                          is_ancestor=git_is_ancestor)
+                                          is_ancestor=git_is_ancestor, commit_files=git_commit_files)
     api = _api(env.get("GITHUB_REPOSITORY", ""), env.get("GH_TOKEN", ""))
     runs = api.runs(Path(RUN_WORKFLOW).name)
     fingerprint = info["fingerprint"]

@@ -105,7 +105,7 @@ def world(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     state = {
         "api": FakeApi([current_run()]),
-        "added": [FREEZE], "diff": {L.FROZEN_FILE}, "ancestor": True, "head": HEAD,
+        "added": [FREEZE], "diff": {L.FROZEN_FILE}, "ancestor": True, "head": HEAD, "in_freeze": {L.FROZEN_FILE},
         "doc": DOC, "params": PARAMS, "print": PRINT,
         "env": {"TUR": "gercek", "ONAY": L.CONFIRMATION, "GITHUB_RUN_ID": str(RUN_ID), "GITHUB_RUN_ATTEMPT": "1",
                 "GITHUB_SHA": HEAD, "GITHUB_REPOSITORY": "o/r", "GH_TOKEN": "t"},
@@ -115,6 +115,7 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(L, "git_diff", lambda base, head="HEAD": set(state["diff"]))
     monkeypatch.setattr(L, "git_is_ancestor", lambda base, head: state["ancestor"])
     monkeypatch.setattr(L, "git_head", lambda: state["head"])
+    monkeypatch.setattr(L, "git_commit_files", lambda sha: set(state["in_freeze"]))
     monkeypatch.setattr(L, "doc_blob", lambda path=L.DOC_FILE: state["doc"])
     monkeypatch.setattr(v2run, "parameters_sha", lambda: state["params"])
     monkeypatch.setattr(v2run, "fingerprint", lambda: state["print"])
@@ -618,6 +619,15 @@ def test_anything_but_the_record_changed_after_freezing_stops(world, capsys, pat
     world["diff"] = {L.FROZEN_FILE, path}
     assert start(world) == 1
     assert path in reasons(capsys)
+
+
+@pytest.mark.parametrize("extra", ["src/backtest/v2/rules.py", "docs/BACKTEST_V2.md", "backtest/v2/fixes.json"])
+def test_freeze_commit_with_a_second_file_stops(world, capsys, extra):
+    """Dondurma commit'inin kendisi de yalnız frozen.json'ı değiştirir (gerçek git: test_v2_codefreeze_git)."""
+    world["in_freeze"] = {L.FROZEN_FILE, extra}
+    assert start(world) == 1
+    text = reasons(capsys)
+    assert "dondurma commit'i backtest/v2/frozen.json dışında da değişiklik içeriyor" in text and extra in text
 
 
 def test_shallow_history_is_undetermined(monkeypatch):

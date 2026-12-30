@@ -250,3 +250,76 @@ def test_v1_modules_and_files_are_not_used() -> None:
     for line in text.splitlines():
         if "python -m " in line:
             assert re.search(r"python -m src\.backtest\.v2\.(run|lock_v2) ", line), line
+
+
+# --- paket sürümleri (requirements-backtest-v2.txt) ----------------------------------------
+
+PIN_COMMAND = "pip install -r requirements.txt -c requirements-backtest-v2.txt"
+
+
+@pytest.mark.parametrize("job", ["guard", "hukum", "rapor"])
+def test_every_job_installs_with_the_pinned_versions(job) -> None:
+    installs = [s for s in _steps(job) if "pip install" in str(s.get("run"))]
+    assert len(installs) == 1 and installs[0]["run"].strip() == PIN_COMMAND
+    setup = next(s for s in _steps(job) if "setup-python" in str(s.get("uses")))
+    assert setup["with"]["python-version"] == "3.12"
+    assert "requirements-backtest-v2.txt" in setup["with"]["cache-dependency-path"]
+    lock = next(i for i, s in enumerate(_steps(job)) if "src.backtest.v2.lock_v2" in str(s.get("run")))
+    assert _steps(job).index(installs[0]) < lock
+
+
+def test_no_other_pip_install_in_the_v2_workflow() -> None:
+    lines = [line.strip() for line in _text().splitlines() if "pip install" in line]
+    assert lines == [f"run: {PIN_COMMAND}"] * 3
+
+
+def test_no_other_workflow_uses_the_v2_pins() -> None:
+    for path in sorted(Path(".github/workflows").glob("*.yml")):
+        if path != WORKFLOW:
+            assert "requirements-backtest-v2" not in path.read_text(encoding="utf-8"), path
+
+
+# --- gerçek paket yolu (v1 backtest_run.yml ile aynı indirme) ------------------------------
+
+
+def _v1_data_download() -> dict:
+    v1 = yaml.safe_load(Path(".github/workflows/backtest_run.yml").read_text(encoding="utf-8"))
+    steps = [s for s in v1["jobs"]["guard"]["steps"] if "download-artifact" in str(s.get("uses"))]
+    assert len(steps) == 1
+    return steps[0]
+
+
+def test_every_real_package_download_matches_the_v1_step() -> None:
+    """§2.1: paket v1 dondurma koşusunun artifact'ı. v2 adımı v1 adımıyla aynı action sürümünü
+    ve aynı klasörü (data) kullanır; ad ve koşu numarası sabit (v1'de wf.py çıktısı)."""
+    v1 = _v1_data_download()
+    real = [s for job in _load()["jobs"].values() for s in job["steps"]
+            if "download-artifact" in str(s.get("uses")) and s.get("if") == "env.TUR == 'gercek'"]
+    named = [s for job in _load()["jobs"].values() for s in job["steps"]
+             if (s.get("with") or {}).get("name") == lock_v2.SOURCE_ARTIFACT]
+    assert len(real) == 2 and real == named
+    for step in real:
+        assert step["uses"] == v1["uses"] == "actions/download-artifact@v7"
+        assert step["with"]["path"] == v1["with"]["path"] == "data"
+        assert step["with"]["name"] == "backtest-frozen" == lock_v2.SOURCE_ARTIFACT
+        assert int(step["with"]["run-id"]) == 51931110484 == lock_v2.SOURCE_RUN_ID
+        assert step["with"]["github-token"] == v1["with"]["github-token"]
+        assert "pattern" not in step["with"]
+
+
+def test_every_real_data_command_reads_data_bundle() -> None:
+    """İndirme data/ altına; paket data/bundle (v1 ile aynı düzen). Her --kind gercek veri komutu
+    --data data/bundle kullanır."""
+    found = 0
+    for job in _load()["jobs"].values():
+        for step in job["steps"]:
+            for line in str(step.get("run") or "").splitlines():
+                if "--kind gercek" not in line:
+                    continue
+                command = re.search(r"src\.backtest\.v2\.run (\S+)", line)
+                assert command, line
+                if command.group(1) in ("attempt", "units", "verdict"):
+                    assert re.search(r"--data data/bundle(\s|$)", line), line
+                    assert line.count("--data ") == 1, line
+                    found += 1
+    assert found == 4  # guard attempt; hukum attempt, units, verdict

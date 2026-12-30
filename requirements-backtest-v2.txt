@@ -1,0 +1,19 @@
+# v2 geriye dönük test (docs/BACKTEST_V2.md) için sabit sürümler. pip KISIT dosyasıdır; tek
+# başına kurulmaz. Yalnız .github/workflows/backtest_v2_run.yml kullanır:
+#   pip install -r requirements.txt -c requirements-backtest-v2.txt
+# src/backtest/v2/versions.py her hesaptan önce kurulu sürümleri bu dosyayla karşılaştırır; fark
+# varsa hesap başlamadan durur. Sürümler run_manifest.json'a yazılır.
+# Değerler: testlerin yerelde geçtiği sürümler (30.12.2026). Linux, CPython 3.12 tekerlekleri var.
+# Biçim: satır başına "ad==sürüm"; başka biçim kabul edilmez.
+
+# Doğrudan: dizi ve tablo hesabı, ATR (pandas-ta), seans takvimi (holidays).
+numpy==2.2.6
+pandas==2.3.3
+pandas-ta==0.4.71b0
+holidays==0.110
+# Dolaylı, hesabı etkileyen: pandas-ta'nın derleyicisi, tarih ve saat dilimi verisi.
+numba==0.61.2
+llvmlite==0.44.0
+python-dateutil==4.0.0
+pytz==2026.6
+tzdata==2026.6

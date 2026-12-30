@@ -13,7 +13,7 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 | F3-f: gerçek veriyle tek koşu | bitti (26.12): hisse kararsız, kripto kararsız |
 | Savepoint dilimi (bilinen 1 ve 7: tek veritabanı hatası taramayı düşürmesin) | main'de (a78db0a) |
 | Bölünme dilimi (düzeltilmemiş bölünmelerin canlı taramaya etkisi) | main'de (c16deff) |
-| Kural geliştirme (v2) | ön kayıt onaylandı (30dd40d); D1 kurallar ✅ (6be2ace), D2 motor ve ölçüm ✅ (e8e31c0), D3 bootstrap, hüküm, rapor ✅ onaylandı (30.12.2026, 5af49da), D4 kilit, koşu komutu, workflow ✅ (30.12.2026, bu commit; onay bekliyor); sırada D5 (main ve PROVA, v2 dondurma); test/v2-plan, main'e alınmadı; gerçek koşu en geç 28.02.2027 |
+| Kural geliştirme (v2) | ön kayıt onaylandı (30dd40d); D1 kurallar ✅ (6be2ace), D2 motor ve ölçüm ✅ (e8e31c0), D3 bootstrap, hüküm, rapor ✅ onaylandı (30.12.2026, 5af49da), D4 kilit, koşu komutu, workflow ✅ (30.12.2026, 686aafe, CI düzeltmesi 1448949; onay bekliyor), D4b sağlamlaştırma ✅ (30.12.2026, bu commit; onay bekliyor); sırada D5 (main ve PROVA, v2 dondurma); test/v2-plan, main'e alınmadı; gerçek koşu en geç 28.02.2027 |
 | Faz 3'ün geri kalanı (kural ağırlıkları, öğrenme), Faz 4 (panel) | bekliyor |
 
 **F3-f sonucu:** hisse kararsız, kripto kararsız (gümüşe hüküm verilmez).
@@ -27,8 +27,10 @@ kaydı" ve backtest/results/51935948748/report.md.
    alınmadı). Ön kayıt onaylandı, tanımlar dondu (29.12.2026; iki düzeltme: §14 deneme
    kaydı hükümden sonra, §7 sırada kırılma payı ≤ %5; 30dd40d). D1 kurallar ✅ (6be2ace),
    D2 motor ve ölçüm ✅ (e8e31c0), D3 bootstrap, hüküm, rapor ✅ onaylandı (30.12.2026,
-   5af49da; yalnız sentetik veri), D4 kilit, koşu komutu, workflow ✅ (30.12.2026, bu commit;
-   yalnız sentetik veri, workflow koşturulmadı). Sırada D5 (main ve PROVA, v2 dondurma; elle
+   5af49da; yalnız sentetik veri), D4 kilit, koşu komutu, workflow ✅ (30.12.2026, 686aafe, CI düzeltmesi
+   1448949; yalnız sentetik veri, workflow koşturulmadı), D4b sağlamlaştırma ✅ (30.12.2026, bu commit;
+   paket sürümleri sabit, gerçek yolun başarılı hali, gerçek git ile kod dondurma, düzensiz veri).
+   Sırada D5 (main ve PROVA, v2 dondurma; elle
    yapılacaklar "Kural geliştirme (v2)" bölümünde, D5 ve D6 sırası), ayrı talimatla. Sonra geç
    giriş ve "Kullanıcı notları (30.12.2026), v2'den SONRA".
 
@@ -1093,7 +1095,7 @@ az 50 resmi sonuç.
         7) Ölçülebilir 0 iken kırılma payı tanımsız, "aşmıyor" sayılır (n = 0 olduğundan hüküm
            zaten KARARSIZ (veri)).
         8) SINANMADI adayın sayıları ve şart tabloları yine hesaplanır, "keşif" diye yazılır.
-- [x] D4 kilit, koşu komutu, workflow ✅ (30.12.2026, bu commit; onay bekliyor; test/v2-plan, main'e
+- [x] D4 kilit, koşu komutu, workflow ✅ (30.12.2026, 686aafe, CI düzeltmesi 1448949; onay bekliyor; test/v2-plan, main'e
       alınmadı; yalnız sentetik veri, gerçek paket indirilmedi ve açılmadı, getiri hesaplanmadı,
       workflow koşturulmadı; backtest/v2/frozen.json oluşturulmadı, D5'in işi).
       * src/backtest/v2/lock_v2.py: dondurma kaydı (kayit: v1 backtest/frozen.json'dan 115 dosya
@@ -1171,17 +1173,23 @@ az 50 resmi sonuç.
            README.md, backtest/v2/LOCK.json (v1 ile aynı "belgeler" okuması). backtest/v2/results/**
            listede yok: RAPOR gerekirse sonuçlar repoya alınmadan önce yapılır.
       * D5 elle yapılacaklar (sırayla):
-        1) D4 onayından sonra test/v2-plan CI'da yeşil mi bak (Actions → Test).
+        1) D4 ve D4b onayından sonra test/v2-plan CI'da yeşil mi bak (Actions → Test).
         2) main'e ileri sar (merge --ff-only), push; deploy_worker kapısı yeşil mi bak.
         3) Actions → "Kural geliştirme (v2) - koşu" → Run workflow: tur prova, prova_boyut kucuk.
            Üç iş yeşil mi; artifact'lar prova-v2-*; rapor PROVA başlıklı.
         4) Aynısı prova_boyut tam: hukum süresini not et (sınır 180 dk); "PARMAK İZİ"/"kural
            parmak izi" satırını not et.
-        5) v1 paket artifact'ının bitişini kontrol et (§14: Actions → "veri dondur" → 51931110484 →
+        5) Provadaki paket sürümleri sabitlenenle aynı mı (D4b): tam provanın prova-v2-hukum-a<n>
+           artifact'ındaki run_manifest.json → "packages" requirements-backtest-v2.txt ile birebir aynı
+           olmalı (fark olsaydı komutlar DURDU verirdi; yine de gözle bak), "python" 3.12.x'i not et
+           (v1 gerçek koşusu 3.12.16). Farklıysa ya da paket eksikse DUR.
+        6) v1 paket artifact'ının bitişini kontrol et (§14: Actions → "veri dondur" → 51931110484 →
            Artifacts, ya da API expires_at). Süresi dolmuşsa DUR.
-        6) Yerelde temiz main'de: python -m src.backtest.v2.lock_v2 --job kayit. Yazdığı parmak izi
-           4. adımdaki runner parmak izine eşit değilse DUR (platform farkı; karar kullanıcıda).
-        7) Yalnız backtest/v2/frozen.json'ı commit et (bu dondurma commit'idir), main'e push. Bundan
+        7) Yerelde temiz main'de: python -m src.backtest.v2.lock_v2 --job kayit (yerel paket sürümleri
+           requirements-backtest-v2.txt ile aynı olmalı, değilse RET). Yazdığı parmak izi 4. adımdaki
+           runner parmak izine eşit değilse DUR (platform farkı; karar kullanıcıda).
+        8) Yalnız backtest/v2/frozen.json'ı commit et (bu dondurma commit'idir; başka dosya içerirse ya da
+           birleştirme commit'iyse kilit RET verir), main'e push. Bundan
            sonra koşuya kadar main'e başka push yok.
       * D6 elle yapılacaklar (sırayla, en geç 28.02.2027):
         1) Actions → "Kural geliştirme (v2) - koşu" → Run workflow: tur gercek, onay tam olarak
@@ -1196,6 +1204,70 @@ az 50 resmi sonuç.
            backtest/v2/results/<koşu numarası>/ altına, backtest/v2/LOCK.json ile birlikte commit et.
         5) Teknik hatalı denemeleri docs/BACKTEST_V2.md'ye topluca yaz (tarih, koşu, deneme, commit,
            hata).
+
+- [x] D4b sağlamlaştırma ✅ (30.12.2026, bu commit; onay bekliyor; test/v2-plan, main'e alınmadı; yalnız
+      sentetik veri, gerçek paket indirilmedi ve açılmadı, getiri hesaplanmadı, workflow koşturulmadı;
+      backtest/v2/frozen.json oluşturulmadı). v1 parmak izi 2dabd5cc… ve v2 parmak izi 9873fb48… değişmedi.
+      * Sürüm sabitleme: kökte requirements-backtest-v2.txt (pip kısıt dosyası): numpy 2.2.6, pandas 2.3.3,
+        pandas-ta 0.4.71b0, holidays 0.110; dolaylı numba 0.61.2, llvmlite 0.44.0, python-dateutil 4.0.0,
+        pytz 2026.6, tzdata 2026.6. Linux/CPython 3.12 tekerlekleri var; requirements.txt ile birlikte
+        Linux 3.12 için çözüldü (pip --dry-run, 50 paket). backtest_v2_run.yml'nin üç işi
+        `pip install -r requirements.txt -c requirements-backtest-v2.txt` ile kurar; başka workflow değişmedi.
+        src/backtest/v2/versions.py: v2/run.py'nin bütün komutları ve lock_v2 guard, hukum, kayit hesaptan
+        önce kurulu sürümleri karşılaştırır; fark ya da eksik paket → DURDU / RET, bütün kiplerde. Sürümler
+        ve Python sürümü run_manifest.json'da ("packages", "python"). Testlerde kurulu sürüm okuyucusu
+        sabitlenenlere bağlanır (tests/conftest.py, oturum kapsamı; CI Test işi bu kısıtla kurmaz).
+      * v1 gerçek koşusunun kaydında (backtest/results/51935948748/run_manifest.json) paket sürümleri yok;
+        yalnız pip_freeze_sha256 (8403dccc…) ve python 3.12.16. Karşılaştırma yapılamadı.
+      * Gerçek yolun başarılı hali (tests/test_v2_real_path.py): gerçek biçimli sentetik paket (kip gercek,
+        bugünkü evren), sahte BUNDLE_SHA, geçici frozen.json, küçültülmüş "tam" boyut (yalnız monkeypatch);
+        attempt --pre → units → verdict → report, workflow'un komutlarıyla. Hiçbir çıktıda ve log satırında
+        PROVA yok; rapordaki üç hüküm verdict.json ile aynı; rapor yeniden üretilince bayt bayt aynı.
+      * Paket yolu: her gerçek indirme adımı path data, ad backtest-frozen, run-id 51931110484, action
+        v1 backtest_run.yml'deki adımla aynı (actions/download-artifact@v7); her --kind gercek veri komutu
+        --data data/bundle (4 komut).
+      * Kod dondurma gerçek git ile (tests/test_v2_codefreeze_git.py, geçici depo, monkeypatch'siz):
+        doğru dondurma kabul; dondurma commit'inde ikinci dosya RET; dondurmadan sonra kod/belge/workflow/
+        test/ROADMAP değişirse RET; kayıtlı düzeltme kabul, izin dışı dosyayla RET; ata değilse RET;
+        frozen.json iki kez eklenmişse RET; eklenmemişse RET; birleştirme ve kök commit, sığ klon belirlenemez.
+        Yeni kontrol (lock_v2.git_commit_files): dondurma commit'i tek ebeveynli ve yalnız frozen.json'ı
+        değiştirir (önceden yalnız sonrası denetleniyordu).
+      * Düzensiz veri (tests/test_v2_irregular_data.py): penceredeki eksik seans havuzdan çıkarmaz, RS mum
+        sayar; ileri mum eksikse çıkış 20. mumda, K3'te 59 mum ölçülemez; penceredeki NaN açılış/yüksek/düşük,
+        0 ya da negatif fiyat havuz dışı ("kalite"); NaN hacim hiçbir şeyi değiştirmez; geç başlayan seri
+        253 mumda girer, boş pencere çökertmez; erken biten seri havuzdan çıkar, açık pozisyonu ölçülemez
+        (stop önce gelirse ölçülür); XU100 eksik günleri yalnız rejim penceresini kısaltır, D mumu yoksa
+        rejim aynı, giriş günü yoksa endeks kıyası önceki kapanıştan, çıkış günü yoksa önceki son kapanıştan,
+        XU100 D'den sonra hiç yoksa çökme yok. Zaten sınananlar test dosyasının başında adıyla listeli.
+      * Bulgu ve kullanıcı kararı (30.12.2026): NaN fiyat canlı koddan çökertiyordu: pencerede NaN kapanış
+        (quality._change, `close <= 0` NaN'dan önce) ve tutma süresinde herhangi bir NaN fiyat
+        (evaluation.measure.walk). Belge §14 "canlı koddan gelen çökmede DUR". Kullanıcı yükleme kontrolünü
+        seçti: v2/run.py load() hisseler ve XU100'de sonlu olmayan açılış/yüksek/düşük/kapanış varsa motor
+        çağrılmadan durur (attempt aşamasında, deneme sayılmaz). Canlı ve hesap kodu değişmedi; temiz pakette
+        sonuç, parametre özeti ve parmak izi aynı. Gerçek pakette NaN pratikte yok (src/data/stocks.py NaN
+        fiyatlı satırı atar, NaN hacmi 0 yazar).
+      * D4b okuma kararları (onay bekliyor):
+        1) "O commit'ten koşuya kadar yalnız bu dosya değişebilir" dondurma commit'inin kendisini de kapsar.
+        2) XU100 çıkış günü mumu yoksa endeks kıyası çıkıştan önceki son kapanışla (§3.4 ölçümü canlı
+           measure_horizon'a bırakır; endeks kıyası yalnız bilgi).
+        3) Sürüm kontrolü Python sürümünü durdurmaz, yalnız yazar (Python yamalı sürümü sabitlenmedi).
+        4) "Ata değil" durumu gerçek akışta git_added_in HEAD geçmişinden okunduğu için oluşamaz (savunma);
+           testte başka daldaki commit'le sınandı.
+        5) Sonlu fiyat kontrolü yalnız motorun okuduğu serilerde (100 hisse, XU100); hacim denetlenmez.
+      * Testler: 1081 geçti, 60 atlandı hem GITHUB_* boşken hem doluyken (-p no:time_machine; önceki 991/60).
+        Not: GITHUB_ACTIONS=true verilirse test_worker_sql.py veritabanı adresi yok diye bilerek hata verir
+        (CI'da Postgres var); dolu koşu GITHUB_RUN_ID, RUN_ATTEMPT, SHA, STEP_SUMMARY, REPOSITORY ile yapıldı.
+        ruff check src tests temiz.
+      * Bozma denemesi (geçici, geri alındı): 20/20 yakalandı: sürüm karşılaştırması, run.main'de çağrı, kilitte
+        iş listesi, kısıt dosyasında sürüm ve eksik paket, manifest'te sürümler, workflow (kısıtsız kurulum,
+        indirme klasörü, --data, action sürümü), dondurma commit'inde ikinci dosya, git_commit_files tabanı,
+        git_is_ancestor, git_added_in, dondurmadan sonra belge izni, gerçek raporda ve KIP.txt'de PROVA, sonlu
+        fiyat kontrolü (çağrı, XU100, açılış). Çağrı ve iş listesi bozmaları kaynak denetiminin yanında
+        davranış testlerine de takıldı.
+      * GERÇEK koşuda hâlâ ilk kez denenecekler: gerçek paketin indirilmesi ve 115 dosyanın doğrulanması;
+        GitHub API'siyle kilit (koşu listesi, artifact'lar, v1 kaynak koşusu, süre); runner'da tam boyut süresi;
+        runner'ın gerçek kurulumla (kısıt dosyası) parmak izi ve yerel kayit parmak izi eşitliği; gerçek
+        veride motor (yalnız sentetikte sınandı); hüküm ve rapor artifact'larının indirilip birleşmesi.
 
 ## Kullanıcı notları (30.12.2026), v2'den SONRA
 Bu notlar v2 bitmeden ele alınmaz; v2'ye eklenmez.

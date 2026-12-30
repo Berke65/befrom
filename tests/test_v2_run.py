@@ -352,7 +352,11 @@ def _crash(tmp_path: Path, stage: str) -> tuple[subprocess.CompletedProcess, Pat
         args = ["verdict", "--kind", "prova", "--size", "kucuk", "--units", str(h / "units"), "--out", str(h)]
     else:
         raise AssertionError(stage)
-    code = patch + "from src.backtest.v2 import run\n" + f"raise SystemExit(run.main({args!r}))\n"
+    # Ayrı süreç conftest'in sürüm sabitlemesini görmez: aynısı burada (CI kurulumu farklı olabilir).
+    pins = ("from src.backtest.v2 import versions\n"
+            "_pins = versions.pinned()\n"
+            "versions.installed = lambda name: _pins.get(versions.normalized(name))\n")
+    code = pins + patch + "from src.backtest.v2 import run\n" + f"raise SystemExit(run.main({args!r}))\n"
     result = subprocess.run([sys.executable, "-c", code], capture_output=True, timeout=600, cwd=ROOT)
     return result, h
 
@@ -373,3 +377,68 @@ def test_crash_mid_run_leaks_no_number_and_writes_no_output(tmp_path, stage, err
         assert not h.exists()
     else:
         assert not (h / "verdict.json").exists() and not (h / "run_manifest.json").exists()
+
+
+# --- sonlu olmayan fiyat: motor çağrılmadan durur (D4b) ------------------------------------
+
+
+def _bundle_with(tmp_path: Path, symbol: str, field: str, value: str) -> Path:
+    """kucuk prova paketi; symbol'ün bir mumunda field = value. Özetler yeniden yazılır (doğrulama
+    geçer), yalnız değer bozuk."""
+    import dataclasses
+    from decimal import Decimal
+
+    from src.backtest.bundle import csv_text, expected_document, write_bundle
+    from src.backtest.v2 import synth_v2
+
+    size = synth_v2.SIZES["kucuk"]
+    universe, series, rates = synth_v2.market(size.stocks, size.start, size.end)
+    candles = series[symbol]
+    candles[len(candles) // 2] = dataclasses.replace(candles[len(candles) // 2], **{field: Decimal(value)})
+    d = tmp_path / "d"
+    write_bundle(d / "bundle", mode="prova", cutoff=size.end, universe=universe, series=series, deposit=rates,
+                 quality=csv_text(("symbol", "status"), [(u.symbol, "tamam") for u in universe]),
+                 deposit_label="PROVA sentetik mevduat")
+    (d / "expect.json").write_text(json.dumps(expected_document(d / "bundle", {"artifact": None, "size": "kucuk"})),
+                                   encoding="utf-8")
+    return d
+
+
+@pytest.mark.parametrize(("symbol", "field", "value"), [
+    ("V003.IS", "close", "NaN"), ("V003.IS", "open", "NaN"), ("V007.IS", "low", "NaN"),
+    ("V001.IS", "high", "Infinity"), ("XU100.IS", "close", "NaN"), ("XU100.IS", "open", "-Infinity"),
+])
+def test_non_finite_price_stops_before_the_engine(tmp_path, monkeypatch, capfd, symbol, field, value):
+    from src.backtest.v2 import engine
+
+    d = _bundle_with(tmp_path, symbol, field, value)
+    called = []
+    monkeypatch.setattr(engine.Engine, "run", lambda self: called.append("motor"))
+    capfd.readouterr()
+    data = ["--data", d / "bundle", "--expect", d / "expect.json"]
+    assert cli("attempt", "--kind", "prova", *data, "--out", tmp_path / "a") == 2
+    assert cli("units", "--kind", "prova", "--size", "kucuk", *data, "--out", tmp_path / "h") == 2
+    err = capfd.readouterr().err
+    assert err.count(f"pakette sayı olmayan ya da sonsuz fiyat var: {symbol}") == 2
+    assert called == [] and not (tmp_path / "a").exists() and not (tmp_path / "h").exists()
+
+
+def test_non_finite_volume_is_not_a_stop(tmp_path):
+    """Hacim hiçbir kuralda yok (test_v2_irregular_data.test_nan_volume_changes_nothing)."""
+    d = _bundle_with(tmp_path, "V003.IS", "volume", "NaN")
+    assert cli("attempt", "--kind", "prova", "--data", d / "bundle", "--expect", d / "expect.json",
+               "--out", tmp_path / "a") == 0
+
+
+def test_only_the_series_the_engine_reads_are_checked():
+    """Hisseler ve XU100; paketteki kripto, gümüş ve kur serileri v2'de okunmaz."""
+    from datetime import date
+    from decimal import Decimal
+
+    from src.data.types import Candle
+
+    good = Candle(date(2024, 1, 2), Decimal("1"), Decimal("1"), Decimal("1"), Decimal("1"), Decimal("1"), "yahoo")
+    bad = Candle(date(2024, 1, 3), Decimal("NaN"), Decimal("1"), Decimal("1"), Decimal("1"), Decimal("NaN"), "x")
+    run.check_finite_prices({"A.IS": [good], "XU100.IS": [good], "BTCUSDT": [bad]}, ["A.IS", "XU100.IS"])
+    with pytest.raises(run.BundleError, match="A.IS 2024-01-03"):
+        run.check_finite_prices({"A.IS": [good, bad], "XU100.IS": [good]}, ["A.IS", "XU100.IS"])
