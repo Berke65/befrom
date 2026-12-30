@@ -16,7 +16,9 @@ okunamayan deneme kaydı, git cevabı) RET.
   denemeyle (ve kayıtla) aynı olmalı.
 - Kod dondurma: dondurma commit'i frozen.json'ın eklendiği commit (tek ebeveynli, yalnız bu
   dosyayı değiştirir); ondan sonra yalnız bu dosya değişebilir. Kod hatası istisnası: src/backtest/v2/**, tests/** ve
-  backtest/v2/fixes.json, düşen deneme fixes.json'da kayıtlıysa.
+  backtest/v2/fixes.json, düşen deneme fixes.json'da kayıtlıysa. Düşen deneme doğrulanmış bir deneme
+  kaydına aittir YA DA (D4c) kayıttan önce düşmüştür ve check_unrecorded_fix'in a-f şartlarının hepsini
+  sağlar. Yeni dondurma yolu yoktur (frozen.json ikinci kez eklenemez).
 - Paket sürümleri (requirements-backtest-v2.txt): guard, hukum ve kayit hesaptan önce denetler.
 - Son tarih: gerçek koşu (hesap yapan her deneme) en geç 28.02.2027 (Türkiye günü). v1 paket
   artifact'ı yoksa ya da süresi dolmuşsa DUR, karar kullanıcıda.
@@ -40,7 +42,8 @@ from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from src.backtest.lock import Artifact, AttemptRecord, Run, Undetermined
+from src.backtest.lock import Artifact, AttemptRecord, Run, Undetermined, run_kind
+from src.backtest.v2.github_v2 import AttemptDetail, read_attempt_detail
 
 SOURCE_RUN_ID = 51931110484
 SOURCE_ARTIFACT = "backtest-frozen"
@@ -66,6 +69,9 @@ PROVA_ARTIFACT_PREFIX = "prova-v2"
 HUKUM_ARTIFACT = f"{ARTIFACT_PREFIX}-hukum-"
 ATTEMPT_ARTIFACT = f"{ARTIFACT_PREFIX}-attempt-a"
 HUKUM_JOB = "hukum"
+GUARD_JOB = "guard"
+ATTEMPT_UPLOAD_STEP = "Deneme kaydı"
+"""Workflow'da guard işinin deneme kaydını yükleyen adımının adı (kayıttan önce düşme, D4c)."""
 
 FREEZE_ALLOWED = (FROZEN_FILE,)
 FIX_ALLOWED = ("src/backtest/v2/*", "tests/*", FIXES_FILE)
@@ -247,15 +253,121 @@ def _outside(paths: set[str], patterns: tuple[str, ...]) -> list[str]:
     return sorted(p for p in paths if not any(fnmatch.fnmatchcase(p, pattern) for pattern in patterns))
 
 
-def check_fix_exception(records: list[AttemptRecord], current: Current, fixes: list[dict]) -> list[str]:
+@dataclass(frozen=True)
+class Pinned:
+    """Kayıttan önce düşen deneme için karşılaştırma (D4c şart f): dondurma commit'indeki
+    frozen.json, bugünkü belge blob'u ve bu denemenin parametre özeti ve parmak izi."""
+    frozen_at_freeze: dict | None
+    frozen_now: dict
+    doc_blob: str
+    params_sha256: str
+    fingerprint: str | None
+
+
+def check_unrecorded_fix(entry: dict, runs: list[Run], read_detail: Callable[[int, int], AttemptDetail],
+                         pinned: Pinned) -> list[str]:
+    """§14 kod hatası istisnası, deneme kaydından ÖNCE düşen deneme için (D4c, kullanıcı kararı
+    30.12.2026). Şartların HEPSİ (a-f burada, g check_code_freeze'de):
+      a) koşu ve deneme GitHub'da var, bu workflow'un, gerçek (prova değil), bitmiş, sonucu failure;
+      b) denemenin commit'i kayıttaki failed_commit;
+      c) guard'da deneme kaydı yükleme adımı başarıyla bitmemiş, guard'dan sonraki hiçbir iş başlamamış;
+      d) o koşuda hiç deneme kaydı artifact'ı yok (süresi dolmuş ya da geçersiz olan da RET);
+      e) hiçbir koşuda hüküm yok;
+      f) parametre özeti, belge blob'u ve parmak izi dondurma commit'indeki ve bugünkü frozen.json ile aynı.
+    Bilgi alınamaz ya da belirsizse RET. Boş liste: kabul."""
+    rid, attempt = entry.get("run_id"), entry.get("run_attempt")
+    if isinstance(rid, bool) or not isinstance(rid, int) or isinstance(attempt, bool) or not isinstance(attempt, int):
+        return ["koşu ya da deneme numarası okunamadı"]
+    try:
+        run = next((r for r in runs if r.id == rid), None)
+        if run is None:
+            return ["koşu GitHub'da bu workflow'un koşuları arasında yok"]
+        reasons = []
+        # a) koşu ve deneme
+        if run.path != RUN_WORKFLOW or run.kind != "gercek":
+            reasons.append("koşu bu workflow'un gerçek koşusu değil")
+        if not 1 <= attempt <= run.run_attempt:
+            return reasons + ["deneme numarası koşuda yok"]
+        detail = read_detail(rid, attempt)
+        if detail.run_id != rid or detail.run_attempt != attempt:
+            raise Undetermined("deneme cevabı başka denemeye ait")
+        if detail.path != RUN_WORKFLOW or run_kind(detail.title) != "gercek":
+            reasons.append("deneme bu workflow'un gerçek denemesi değil")
+        if detail.status != "completed" or detail.conclusion != "failure":
+            reasons.append(f"deneme bitmiş ve sonucu failure değil ({detail.status}/{detail.conclusion})")
+        # b) commit
+        if not entry.get("failed_commit") or detail.head_sha != entry.get("failed_commit") \
+                or run.head_sha != detail.head_sha:
+            reasons.append("denemenin commit'i kayıttaki failed_commit değil")
+        # c) iş ve adım listesi
+        reasons += _unrecorded_jobs(detail)
+        # d) deneme kaydı artifact'ı
+        _attempts, artifacts = _need(run)
+        for artifact in artifacts:
+            if artifact.name.startswith(ATTEMPT_ARTIFACT):
+                state = "süresi dolmuş" if artifact.expired else "var"
+                reasons.append(f"koşuda deneme kaydı artifact'ı {state} ({artifact.name})")
+        # e) hüküm
+        produced = [r.id for r in counted(runs) if verdict_produced(r)]
+        if produced:
+            reasons.append(f"hüküm üretilmiş (koşu {produced})")
+        # f) dondurulan değerler
+        for label, frozen in (("dondurma commit'indeki", pinned.frozen_at_freeze), ("bugünkü", pinned.frozen_now)):
+            if not isinstance(frozen, dict):
+                raise Undetermined(f"{label} frozen.json okunamadı")
+            if pinned.params_sha256 != frozen.get("params_sha256"):
+                reasons.append(f"parametre özeti {label} frozen.json'dan farklı")
+            if pinned.doc_blob != frozen.get("doc_blob"):
+                reasons.append(f"belge blob'u {label} frozen.json'dan farklı")
+            if pinned.fingerprint is None or pinned.fingerprint != frozen.get("rules_fingerprint"):
+                reasons.append(f"kural parmak izi {label} frozen.json'dan farklı")
+    except (Undetermined, *_api_errors()) as exc:
+        return [f"durum belirlenemedi ({exc})"]
+    return reasons
+
+
+def _unrecorded_jobs(detail: AttemptDetail) -> list[str]:
+    """c) guard tam bir kez ve deneme kaydı yükleme adımı tam bir kez listede, başarıyla bitmemiş;
+    guard dışındaki her iş atlanmış (skipped) ve hiçbir adımı başlamamış."""
+    reasons = []
+    guards = [j for j in detail.jobs if j.name == GUARD_JOB]
+    if len(guards) != 1:
+        raise Undetermined(f"denemede tam bir '{GUARD_JOB}' işi bekleniyordu, {len(guards)} var")
+    uploads = [s for s in guards[0].steps if s.name == ATTEMPT_UPLOAD_STEP]
+    if len(uploads) != 1:
+        raise Undetermined(f"'{GUARD_JOB}' işinde tam bir '{ATTEMPT_UPLOAD_STEP}' adımı bekleniyordu, {len(uploads)} var")
+    if uploads[0].status != "completed":
+        raise Undetermined(f"'{ATTEMPT_UPLOAD_STEP}' adımı bitmemiş")
+    if uploads[0].conclusion == "success":
+        reasons.append(f"'{ATTEMPT_UPLOAD_STEP}' adımı başarıyla bitmiş (deneme kaydı yüklenmiş)")
+    later = [j for j in detail.jobs if j.name != GUARD_JOB]
+    if not any(j.name == HUKUM_JOB for j in later):
+        raise Undetermined(f"denemede '{HUKUM_JOB}' işi listede yok")
+    for job in later:
+        started = [s.name for s in job.steps
+                   if not (s.conclusion == "skipped" or (s.status == "queued" and s.conclusion is None))]
+        if job.status != "completed" or job.conclusion != "skipped" or started:
+            reasons.append(f"guard'dan sonraki '{job.name}' işi başlamış ({job.status}/{job.conclusion})")
+    return reasons
+
+
+def check_fix_exception(records: list[AttemptRecord], current: Current, fixes: list[dict],
+                        unrecorded: Callable[[dict], list[str]] | None = None) -> list[str]:
     """§14 kod hatası istisnası: başka commit'le yapılmış her deneme fixes.json'da kayıtlı olmalı;
-    fixes.json'daki her kayıt gerçekten düşmüş bir doğrulanmış denemeye ait olmalı."""
+    fixes.json'daki her kayıt gerçekten düşmüş bir doğrulanmış denemeye ait olmalı YA DA (D4c)
+    deneme kaydından önce düşmüş bir denemeye ait olup check_unrecorded_fix'in bütün şartlarını
+    sağlamalı (unrecorded verilmezse bu yol kapalı)."""
     reasons = []
     known = {(r.run_id, r.run_attempt) for r in records}
     for entry in fixes:
         if (entry.get("run_id"), entry.get("run_attempt")) not in known:
-            reasons.append(f"{FIXES_FILE}: koşu {entry.get('run_id')}/{entry.get('run_attempt')} doğrulanmış "
-                           "bir deneme değil")
+            why = ["kayıttan önce düşen deneme yolu kapalı"] if unrecorded is None else unrecorded(entry)
+            if why:
+                reasons.append(f"{FIXES_FILE}: koşu {entry.get('run_id')}/{entry.get('run_attempt')} doğrulanmış "
+                               f"bir deneme değil; kayıttan önce düşen deneme olarak da kabul edilmedi: "
+                               f"{'; '.join(why)}")
+            elif not str(entry.get("reason") or "").strip() or not str(entry.get("error") or "").strip():
+                reasons.append(f"{FIXES_FILE}: koşu {entry.get('run_id')} için gerekçe ya da hata satırı boş")
     for record in records:
         if record.commit == current.head_sha:
             continue
@@ -273,7 +385,8 @@ def check_fix_exception(records: list[AttemptRecord], current: Current, fixes: l
 
 
 def check_start(runs: list[Run], current: Current, mine: AttemptRecord, *, lock_exists: bool,
-                read_attempt: Callable[[Artifact], dict], fixes: list[dict]) -> Decision:
+                read_attempt: Callable[[Artifact], dict], fixes: list[dict],
+                unrecorded: Callable[[dict], list[str]] | None = None) -> Decision:
     """guard ve hukum: hesap yapan gerçek deneme başlayabilir mi?"""
     decision = Decision()
     try:
@@ -300,7 +413,7 @@ def check_start(runs: list[Run], current: Current, mine: AttemptRecord, *, lock_
             if mine.fingerprint is None or mine.fingerprint != first.fingerprint:
                 decision.reasons.append("kural parmak izi ilk doğrulanmış denemeyle aynı değil")
             decision.notes.append(f"önceki doğrulanmış deneme: {len(records)}; ilk: {first.run_id}/{first.run_attempt}")
-        decision.reasons += check_fix_exception(records, current, fixes)
+        decision.reasons += check_fix_exception(records, current, fixes, unrecorded)
     except Undetermined as exc:
         decision.reasons.append(f"durum belirlenemedi: {exc}")
     return decision
@@ -416,8 +529,10 @@ def check_source(source: Run | None, v1_freeze_commit: str | None) -> list[str]:
     if len(found) != 1:
         reasons.append(f"paket bulunamadı: kaynak koşuda tam bir '{SOURCE_ARTIFACT}' yok. DUR, karar kullanıcıda")
     elif found[0].expired:
-        reasons.append("paketin (backtest-frozen) süresi dolmuş: DUR, karar kullanıcıda; yeni dondurma ancak "
-                       "belgeye değişiklik kaydıyla ve koşudan önce")
+        reasons.append("paketin (backtest-frozen) süresi dolmuş: DUR, karar kullanıcıda. Kilitte yeni dondurma "
+                       "yolu yok (frozen.json tek kez eklenir; ikinci ekleme ve dondurmadan sonra kod ya da belge "
+                       "değişikliği RET). Yeni paket ancak belgeye değişiklik kaydı ve kilit kodunda yeni bir "
+                       "kullanıcı kararıyla")
     return reasons
 
 
@@ -462,6 +577,17 @@ def git_commit_files(sha: str) -> set[str]:
         raise Undetermined("dondurma commit'inin tek ebeveyni yok (birleştirme ya da kök commit)")
     return {line.strip() for line in _git("diff", "--name-only", commits[1], commits[0]).splitlines()
             if line.strip()}
+
+
+def git_show_json(sha: str, path: str = FROZEN_FILE) -> dict:
+    """Dosyanın verilen commit'teki hali (JSON nesnesi). Okunamazsa Undetermined."""
+    try:
+        document = json.loads(_git("show", f"{sha}:{path}"))
+    except json.JSONDecodeError as exc:
+        raise Undetermined(f"{path} {sha[:12]} commit'inde okunamadı") from exc
+    if not isinstance(document, dict):
+        raise Undetermined(f"{path} {sha[:12]} commit'inde nesne değil")
+    return document
 
 
 def doc_blob(path: str = DOC_FILE) -> str:
@@ -526,11 +652,12 @@ def static_checks(env, *, now: datetime | None, with_fingerprint: bool) -> tuple
         return reasons, info
     params = v2run.parameters_sha()
     fingerprint = v2run.fingerprint() if with_fingerprint else None
-    reasons += check_record(record, v1_frozen, doc_blob=doc_blob(), params_sha256=params, fingerprint=fingerprint)
+    blob = doc_blob()
+    reasons += check_record(record, v1_frozen, doc_blob=blob, params_sha256=params, fingerprint=fingerprint)
     head = git_head()
     if head != env.get("GITHUB_SHA"):
         reasons.append("çalışma kopyasının commit'i bu koşunun commit'i değil")
-    info.update(record=record, params=params, fingerprint=fingerprint)
+    info.update(record=record, params=params, fingerprint=fingerprint, doc=blob)
     return reasons, info
 
 
@@ -592,7 +719,8 @@ def _start(job: str, env, current: Current, now: datetime | None, out: Path | No
         return decision
     record = info["record"]
     fixes = read_fixes()
-    decision.reasons += check_code_freeze(git_added_in(), current.head_sha, fixes=fixes, diff_since=git_diff,
+    added = git_added_in()
+    decision.reasons += check_code_freeze(added, current.head_sha, fixes=fixes, diff_since=git_diff,
                                           is_ancestor=git_is_ancestor, commit_files=git_commit_files)
     api = _api(env.get("GITHUB_REPOSITORY", ""), env.get("GH_TOKEN", ""))
     runs = api.runs(Path(RUN_WORKFLOW).name)
@@ -608,8 +736,20 @@ def _start(job: str, env, current: Current, now: datetime | None, out: Path | No
             decision.reasons.append("guard kaydının kural parmak izi dondurulandan farklı")
     mine = AttemptRecord(current.run_id, current.run_attempt, current.head_sha, record["bundle_sha256"],
                          info["params"], fingerprint)
+    pinned: list[Pinned] = []
+
+    def unrecorded(entry: dict) -> list[str]:
+        """fixes.json'da doğrulanmış denemeye ait olmayan kayıt: kayıttan önce düşme şartları (D4c)."""
+        if not pinned:
+            try:
+                at_freeze = git_show_json(added[0]) if len(added) == 1 else None
+            except Undetermined:
+                at_freeze = None
+            pinned.append(Pinned(at_freeze, record, info["doc"], info["params"], fingerprint))
+        return check_unrecorded_fix(entry, runs, lambda rid, n: read_attempt_detail(api, rid, n), pinned[0])
+
     started = check_start(runs, current, mine, lock_exists=Path(LOCK_FILE).is_file(),
-                          read_attempt=api.read_attempt, fixes=fixes)
+                          read_attempt=api.read_attempt, fixes=fixes, unrecorded=unrecorded)
     decision.reasons += started.reasons
     decision.notes += started.notes
     v1_lock, problems = read_json(Path(V1_LOCK_FILE))

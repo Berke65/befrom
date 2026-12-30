@@ -13,7 +13,7 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 | F3-f: gerçek veriyle tek koşu | bitti (26.12): hisse kararsız, kripto kararsız |
 | Savepoint dilimi (bilinen 1 ve 7: tek veritabanı hatası taramayı düşürmesin) | main'de (a78db0a) |
 | Bölünme dilimi (düzeltilmemiş bölünmelerin canlı taramaya etkisi) | main'de (c16deff) |
-| Kural geliştirme (v2) | ön kayıt onaylandı (30dd40d); D1 kurallar ✅ (6be2ace), D2 motor ve ölçüm ✅ (e8e31c0), D3 bootstrap, hüküm, rapor ✅ onaylandı (30.12.2026, 5af49da), D4 kilit, koşu komutu, workflow ✅ (30.12.2026, 686aafe, CI düzeltmesi 1448949; onay bekliyor), D4b sağlamlaştırma ✅ (30.12.2026, bu commit; onay bekliyor); sırada D5 (main ve PROVA, v2 dondurma); test/v2-plan, main'e alınmadı; gerçek koşu en geç 28.02.2027 |
+| Kural geliştirme (v2) | ön kayıt onaylandı (30dd40d); D1 kurallar ✅ (6be2ace), D2 motor ve ölçüm ✅ (e8e31c0), D3 bootstrap, hüküm, rapor ✅ onaylandı (30.12.2026, 5af49da), D4 kilit, koşu komutu, workflow ✅ (30.12.2026, 686aafe, CI düzeltmesi 1448949; onay bekliyor), D4b sağlamlaştırma ✅ (30.12.2026, 4f371d0; okuma kararlarının altısı onaylandı), D4c kayıttan önce düşen koşunun düzeltmesi ✅ (30.12.2026, bu commit; onay bekliyor); sırada D5 (main ve PROVA, v2 dondurma); test/v2-plan, main'e alınmadı; gerçek koşu en geç 28.02.2027 |
 | Faz 3'ün geri kalanı (kural ağırlıkları, öğrenme), Faz 4 (panel) | bekliyor |
 
 **F3-f sonucu:** hisse kararsız, kripto kararsız (gümüşe hüküm verilmez).
@@ -28,8 +28,10 @@ kaydı" ve backtest/results/51935948748/report.md.
    kaydı hükümden sonra, §7 sırada kırılma payı ≤ %5; 30dd40d). D1 kurallar ✅ (6be2ace),
    D2 motor ve ölçüm ✅ (e8e31c0), D3 bootstrap, hüküm, rapor ✅ onaylandı (30.12.2026,
    5af49da; yalnız sentetik veri), D4 kilit, koşu komutu, workflow ✅ (30.12.2026, 686aafe, CI düzeltmesi
-   1448949; yalnız sentetik veri, workflow koşturulmadı), D4b sağlamlaştırma ✅ (30.12.2026, bu commit;
-   paket sürümleri sabit, gerçek yolun başarılı hali, gerçek git ile kod dondurma, düzensiz veri).
+   1448949; yalnız sentetik veri, workflow koşturulmadı), D4b sağlamlaştırma ✅ (30.12.2026, 4f371d0;
+   paket sürümleri sabit, gerçek yolun başarılı hali, gerçek git ile kod dondurma, düzensiz veri; okuma
+   kararlarının altısı onaylandı), D4c ✅ (30.12.2026, bu commit; deneme kaydından önce düşen gerçek
+   koşunun fixes.json ile düzeltilmesi, C kararı; yeni dondurma yolu yok).
    Sırada D5 (main ve PROVA, v2 dondurma; elle
    yapılacaklar "Kural geliştirme (v2)" bölümünde, D5 ve D6 sırası), ayrı talimatla. Sonra geç
    giriş ve "Kullanıcı notları (30.12.2026), v2'den SONRA".
@@ -1197,6 +1199,14 @@ az 50 resmi sonuç.
         2) guard RET verirse sebebi oku; teknik değilse DUR. Teknik hata (çökme, zaman aşımı, iptal,
            runner, artifact indirme) → aynı kodla "Re-run failed jobs" ya da yeni koşu; hata satırını
            not et (belgeye hüküm üretildikten sonra topluca yazılır).
+           Deneme kaydından ÖNCE düşerse (guard'da "Deneme kaydı" adımı başarıyla bitmedi, hukum atlandı,
+           backtest-v2-attempt-a<n> yok): altyapı hatasıysa aynı kodla tekrar. Hata v2 kodundaysa
+           (src/backtest/v2/**) yalnız çökmeyi gideren düzeltme yeni commit'le; aynı commit'e
+           backtest/v2/fixes.json kaydı {"run_id", "run_attempt", "failed_commit" (düşen denemenin commit'i),
+           "reason", "error" (logdaki DÜŞTÜ/DURDU satırı)}; yalnız src/backtest/v2/**, tests/** ve fixes.json
+           değişir; frozen.json'a dokunulmaz, belge değişmez. Sonra yeni gerçek koşu; kilit D4c şartlarını
+           (a-g) GitHub'dan okuyarak denetler. Hata v1 ya da canlı koddaysa DUR, karar kullanıcıda. Yeni
+           dondurma yolu YOK (frozen.json ikinci kez eklenemez).
         3) hukum yeşilse ve rapor düşerse önce "Re-run failed jobs"; rapor kodunda hata varsa yalnız
            report.py düzeltilir ve tur rapor, kaynak_kosu <koşu numarası> ile RAPOR koşusu.
         4) backtest-v2-hukum-a<n> ve backtest-v2-rapor-a<n> artifact'larını indir; report.md,
@@ -1246,7 +1256,7 @@ az 50 resmi sonuç.
         çağrılmadan durur (attempt aşamasında, deneme sayılmaz). Canlı ve hesap kodu değişmedi; temiz pakette
         sonuç, parametre özeti ve parmak izi aynı. Gerçek pakette NaN pratikte yok (src/data/stocks.py NaN
         fiyatlı satırı atar, NaN hacmi 0 yazar).
-      * D4b okuma kararları (onay bekliyor):
+      * D4b okuma kararları (altısı ONAYLANDI, 30.12.2026):
         1) "O commit'ten koşuya kadar yalnız bu dosya değişebilir" dondurma commit'inin kendisini de kapsar.
         2) XU100 çıkış günü mumu yoksa endeks kıyası çıkıştan önceki son kapanışla (§3.4 ölçümü canlı
            measure_horizon'a bırakır; endeks kıyası yalnız bilgi).
@@ -1254,6 +1264,11 @@ az 50 resmi sonuç.
         4) "Ata değil" durumu gerçek akışta git_added_in HEAD geçmişinden okunduğu için oluşamaz (savunma);
            testte başka daldaki commit'le sınandı.
         5) Sonlu fiyat kontrolü yalnız motorun okuduğu serilerde (100 hisse, XU100); hacim denetlenmez.
+        6) Bozuk fiyat (boş, NaN, sonsuz açılış/yüksek/düşük/kapanış) donmuş pakette hisse ve XU100 için
+           GARANTİLİ yok: v1 dondurması ikisini de probe.fetch_yahoo_max → src/data/stocks.py
+           candles_from_ohlcv_frame ile okur ve bu ayrıştırıcı öyle satırı atar (D4c'de
+           tests/test_stocks_bad_prices.py ile sınandı). v2 sonlu fiyat kontrolü ikinci emniyet.
+        Altısı da ONAYLANDI (kullanıcı, 30.12.2026).
       * Testler: 1081 geçti, 60 atlandı hem GITHUB_* boşken hem doluyken (-p no:time_machine; önceki 991/60).
         Not: GITHUB_ACTIONS=true verilirse test_worker_sql.py veritabanı adresi yok diye bilerek hata verir
         (CI'da Postgres var); dolu koşu GITHUB_RUN_ID, RUN_ATTEMPT, SHA, STEP_SUMMARY, REPOSITORY ile yapıldı.
@@ -1268,6 +1283,56 @@ az 50 resmi sonuç.
         GitHub API'siyle kilit (koşu listesi, artifact'lar, v1 kaynak koşusu, süre); runner'da tam boyut süresi;
         runner'ın gerçek kurulumla (kısıt dosyası) parmak izi ve yerel kayit parmak izi eşitliği; gerçek
         veride motor (yalnız sentetikte sınandı); hüküm ve rapor artifact'larının indirilip birleşmesi.
+
+- [x] D4c kayıttan önce düşen gerçek koşunun düzeltmesi ✅ (30.12.2026, bu commit; onay bekliyor;
+      test/v2-plan, main'e alınmadı; yalnız sentetik veri ve sahte GitHub yanıtı; gerçek paket indirilmedi
+      ve açılmadı, getiri hesaplanmadı, workflow koşturulmadı, frozen.json oluşturulmadı). v1 parmak izi
+      2dabd5cc… ve v2 parmak izi 9873fb48… değişmedi.
+      * Bulgu: guard'da deneme kaydı (attempt.json) yüklenmeden önce v2 kodundaki bir hata koşuyu
+        düşürürse kurtarma yolu YOKTU. fixes.json yalnız doğrulanmış deneme kaydına ait kaydı kabul
+        ediyordu; yeni dondurma da yoktu (frozen.json ikinci kez eklenemez; var olan dosyayı değiştirmek
+        serbest, ama dondurma commit'i ilk ekleme kalır ve sonraki kod/belge değişikliği RET). Belgeye
+        değişiklik kaydı eklenince belge blob'u değişir: frozen.json güncellenmezse "belge dondurulandan
+        farklı", güncellense de kod dondurma belgeyi izin dışı sayar. Yani hata sabit kalır, aynı kod her
+        denemede düşer. lock_v2.check_source'taki "yeni dondurma ancak belgeye değişiklik kaydıyla"
+        mesajı var olmayan bir yolu tarif ediyordu; düzeltildi (yol yok, karar kullanıcıda).
+      * Karar (kullanıcı, 30.12.2026): C yolu. Yeni dondurma yolu AÇILMAYACAK. Gerekçe: §14 kod hatası
+        istisnası yalnız "hiçbir sonuç görülmediyse, yalnız çökmeyi gideren düzeltme" der; doğrulanmış deneme
+        kaydı istemez. Kayıt alanları (düşen koşu, deneme, commit, gerekçe, hata satırı) GitHub'dan
+        doğrulanabilir. §2.1 "doğrulamada duran koşu deneme sayılmaz" sayımla ilgilidir, düzeltmeyi
+        yasaklamaz. Belge değişmedi.
+      * Kod (yalnız src/backtest/v2/**): lock_v2.check_unrecorded_fix. fixes.json'daki doğrulanmış denemeye
+        ait olmayan kayıt ancak hepsi sağlanırsa kabul: a) koşu ve deneme GitHub'da var, bu workflow'un,
+        gerçek (prova ve rapor değil), bitmiş, sonucu failure; b) denemenin commit'i failed_commit;
+        c) guard'da "Deneme kaydı" adımı tam bir kez var ve başarıyla bitmemiş, guard dışındaki her iş
+        atlanmış ve hiçbir adımı başlamamış; d) koşuda hiç deneme kaydı artifact'ı yok (süresi dolmuş
+        ya da geçersiz olan da RET); e) hiçbir koşuda hüküm yok; f) parametre özeti, belge blob'u ve parmak
+        izi hem DONDURMA COMMIT'İNDEKİ frozen.json (git show) hem bugünkü frozen.json ile aynı (frozen.json
+        dondurmadan sonra değişebildiği için ilk kayda sabitlendi); g) değişen dosyalar mevcut izinde
+        (check_code_freeze, değişmedi). Bilgi alınamaz ya da belirsizse RET. Doğrulanmış denemelerin kuralı
+        değişmedi. Ek GitHub okuması src/backtest/v2/github_v2.py (deneme ve iş/adım listesi; v1 github.py
+        değişmedi; workflow'un actions: read izni yeter).
+      * Testler: tests/test_v2_unrecorded_fix.py (80; geçici gerçek git deposu, sahte GitHub JSON'u):
+        uçtan uca kabul; arka arkaya iki kez (iki koşu ve aynı koşunun iki denemesi) kabul; önce kayıttan
+        önce düşme sonra doğrulanmış denemede çökme (kayıtlıysa kabul, kayıtsızsa ve parametre farklıysa
+        RET); a-g her biri tek tek RET; kayıt silinmiş ama hesap işi başlamış RET; API yanıtı eksik
+        (502, eksik sayfa, 404, eksik alan) RET; yeni dondurma A (değiştir) ve B (sil-ekle) RET;
+        workflow'daki iş ve adım adları kilitle aynı. tests/test_stocks_bad_prices.py (48): ayrıştırıcı
+        boş (None, pd.NA), NaN ve sonsuz açılış/yüksek/düşük/kapanışlı satırı atar; NaN hacim satırı
+        attırmaz; dondurma kaynağı probe.fetch_yahoo_max hisse ve XU100'de satırı atar (sahte yfinance).
+      * Testler: 1209 geçti, 60 atlandı hem GITHUB_* boşken hem doluyken (GITHUB_RUN_ID, RUN_ATTEMPT, SHA,
+        REPOSITORY, STEP_SUMMARY; önceki 1081/60). ruff check src tests temiz.
+      * Bozma denemesi (geçici, geri alındı, dosya özetleri aynı): kilitte 24/24 yakalandı (a 5, b, c 6, d, e,
+        f 4, g, API 4, "yol hep açık"); stocks.py'de 2/2 (sonsuzu kabul etme, satırı atmama).
+      * Not: ayrıştırıcıya metin değer ("" gibi) gelirse float() hata verir; yfinance float döndürür, canlı kod
+        değişmedi.
+      * CI süresi (yalnız rapor; ci.yml değişmedi, hızlandırma yapılmadı): Test 1448949'da 9 dk 53 sn,
+        4f371d0'da 17 dk 41 sn. ci.yml'de timeout-minutes YOK (GitHub varsayılanı 360 dk); Test işi pytest'i
+        üç kez koşar (bugün, +30 gün, +400 gün). Yerel tek koşu 400 sn: D4b'nin eklediği testler 81,9 sn
+        (~%20; yeni dört dosya 57,9 sn, değişen dosyalardaki yeni testler 24,0 sn), D4c'nin yeni testleri
+        72,1 sn (test_v2_unrecorded_fix.py; her test gerçek git deposu kurar ve kilidi baştan koşar). En
+        yavaşlar: test_v2_real_path uçtan uca (29,7 sn kurulum), test_v2_run prova iki kez (23,6),
+        parmak izi kararlılığı (20,0), v1 e2e (17,0); dosya bazında test_v2_run.py 110 sn.
 
 ## Kullanıcı notları (30.12.2026), v2'den SONRA
 Bu notlar v2 bitmeden ele alınmaz; v2'ye eklenmez.
@@ -1284,6 +1349,12 @@ Bu notlar v2 bitmeden ele alınmaz; v2'ye eklenmez.
    değerlendirilsin.
 4. **Kâr al ve üstüne ekleme:** yeni kuraldır. Ayrı ön kayıt ve test olmadan öneri olarak
    gösterilmez. v2'ye eklenmez, v2 adaylarının varyantı olarak denenmez.
+5. **%25 tek varlık tavanı, GERÇEK PARADAN ÖNCE ZORUNLU:** tavan mevcut pozisyonu düşmüyor
+   (src/portfolio/budget.py, src/jobs/selection.py); aynı varlıkta toplam yaklaşık %45'e çıkabilir.
+   "Mevcut pozisyon + yeni öneri ≤ %25" testi de yok. Düzeltme ve test gerçek paradan önce.
+6. **Çakışan öneriler:** aynı hissenin çakışan önerileri karnede ve Kaçırdıklarım'da çift ağırlıkla
+   sayılıyor, uyarı yok.
+7. **"Süresi doldu" yazısı:** takibin bittiği sanılıyor, oysa dolan karar süresi. Daha açık yazılsın.
 
 ## Faz 4: Panel
 - [ ] Telegram Mini App (Cloudflare, ücretsiz), Streamlit yerine
