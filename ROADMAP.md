@@ -13,7 +13,7 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 | F3-f: gerçek veriyle tek koşu | bitti (26.12): hisse kararsız, kripto kararsız |
 | Savepoint dilimi (bilinen 1 ve 7: tek veritabanı hatası taramayı düşürmesin) | main'de (a78db0a) |
 | Bölünme dilimi (düzeltilmemiş bölünmelerin canlı taramaya etkisi) | main'de (c16deff) |
-| Kural geliştirme (v2) | ön kayıt onaylandı (30dd40d); D1 kurallar ✅ (6be2ace), D2 motor ve ölçüm ✅ (e8e31c0), D3 bootstrap, hüküm, rapor ✅ (30.12.2026, bu commit); test/v2-plan, main'e alınmadı; gerçek koşu en geç 28.02.2027 |
+| Kural geliştirme (v2) | ön kayıt onaylandı (30dd40d); D1 kurallar ✅ (6be2ace), D2 motor ve ölçüm ✅ (e8e31c0), D3 bootstrap, hüküm, rapor ✅ onaylandı (30.12.2026, 5af49da); sırada D4 (kilit ve workflow); test/v2-plan, main'e alınmadı; gerçek koşu en geç 28.02.2027 |
 | Faz 3'ün geri kalanı (kural ağırlıkları, öğrenme), Faz 4 (panel) | bekliyor |
 
 **F3-f sonucu:** hisse kararsız, kripto kararsız (gümüşe hüküm verilmez).
@@ -26,8 +26,9 @@ kaydı" ve backtest/results/51935948748/report.md.
 2. Kural geliştirme (v2): D0a ✅ ve D0 ✅ (29.12.2026, 68b213e; test/v2-plan, main'e
    alınmadı). Ön kayıt onaylandı, tanımlar dondu (29.12.2026; iki düzeltme: §14 deneme
    kaydı hükümden sonra, §7 sırada kırılma payı ≤ %5; 30dd40d). D1 kurallar ✅ (6be2ace),
-   D2 motor ve ölçüm ✅ (e8e31c0), D3 bootstrap, hüküm, rapor ✅ (30.12.2026, bu commit;
-   yalnız sentetik veri). Sırada D4 (kilit ve workflow), ayrı talimatla. Sonra geç giriş.
+   D2 motor ve ölçüm ✅ (e8e31c0), D3 bootstrap, hüküm, rapor ✅ onaylandı (30.12.2026,
+   5af49da; yalnız sentetik veri). Sırada D4 (kilit ve workflow), ayrı talimatla. Sonra geç
+   giriş ve "Kullanıcı notları (30.12.2026), v2'den SONRA".
 
 **Bölünme dilimi (29.12.2026, main'de, c16deff):** hissede |kapanış değişimi|
 %20'yi aşan en yeni kırılma, kırılma mumu dahil son 252 mumun içindeyken varlık
@@ -1056,7 +1057,7 @@ az 50 resmi sonuç.
            pozisyon düşer (yerine başkası alınmaz).
         c) Mevduat oranlarının [giriş − 21 gün, çıkış] dilimlemesi (hızlandırma) tam listeyle
            aynı sonucu verir; test_rate_window_gives_the_same_deposit_as_the_full_list.
-- [x] D3 bootstrap, hüküm, rapor ✅ (30.12.2026, bu commit; test/v2-plan, main'e alınmadı;
+- [x] D3 bootstrap, hüküm, rapor ✅ (30.12.2026, 5af49da, onaylandı; test/v2-plan, main'e alınmadı;
       yalnız sentetik veri, gerçek paket açılmadı, getiri hesaplanmadı).
       * src/backtest/v2/bootstrap_v2.py: §6 kümeli bootstrap (v1 bootstrap.distribution import
         edilir, kopyalanmaz). K1/K2 hafta, ay, çeyrek; K3 çeyrek, yarıyıl. Rastgele %95 (2,5 /
@@ -1090,6 +1091,22 @@ az 50 resmi sonuç.
         7) Ölçülebilir 0 iken kırılma payı tanımsız, "aşmıyor" sayılır (n = 0 olduğundan hüküm
            zaten KARARSIZ (veri)).
         8) SINANMADI adayın sayıları ve şart tabloları yine hesaplanır, "keşif" diye yazılır.
+
+## Kullanıcı notları (30.12.2026), v2'den SONRA
+Bu notlar v2 bitmeden ele alınmaz; v2'ye eklenmez.
+
+1. **Tekrar öneri:** takibi süren hisse yeniden önerilebiliyor. Önce bunun kural mı hata
+   mı olduğu incelenecek. Fikir: mesajda "zaten takipte: ilk öneri tarihi, giriş, güncel
+   durum" yazsın. Tekrar kuralının kendisi ayrı karar ister.
+2. **Geç giriş:** eski öneri hâlâ alınır mı? Mevcut plan: test/gec-giris dalı,
+   docs/GEC_GIRIS_PLAN.md.
+3. **Günlük pozisyon durumu:** açık öneriler her gün değerlendirilip Telegram'a tek özet
+   gitsin. Yalnız mevcut kurallarla: TUT / STOP OLDU, ÇIK / SÜRE DOLDU, ÇIK. Yanında
+   güncel K/Z, stop'a uzaklık, kalan gün. Alınan ve yalnız izlenen öneriler ayrı
+   gösterilsin. Geç giriş işiyle ortak hesap kullanıp kullanamayacağı planda
+   değerlendirilsin.
+4. **Kâr al ve üstüne ekleme:** yeni kuraldır. Ayrı ön kayıt ve test olmadan öneri olarak
+   gösterilmez. v2'ye eklenmez, v2 adaylarının varyantı olarak denenmez.
 
 ## Faz 4: Panel
 - [ ] Telegram Mini App (Cloudflare, ücretsiz), Streamlit yerine
