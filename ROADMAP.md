@@ -3,7 +3,7 @@
 Kişisel, orta vadeli (1-4 hafta) yatırım fırsatı tarayıcısı. İlk 4-8 hafta
 gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 
-## Şu an neredeyiz (29.12.2026)
+## Şu an neredeyiz (30.12.2026)
 
 | Bölüm | Durum |
 |---|---|
@@ -13,7 +13,7 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 | F3-f: gerçek veriyle tek koşu | bitti (26.12): hisse kararsız, kripto kararsız |
 | Savepoint dilimi (bilinen 1 ve 7: tek veritabanı hatası taramayı düşürmesin) | main'de (a78db0a) |
 | Bölünme dilimi (düzeltilmemiş bölünmelerin canlı taramaya etkisi) | main'de (c16deff) |
-| Kural geliştirme (v2) | ön kayıt onaylandı (30dd40d); D1 kurallar ✅ (6be2ace), D2 motor ve ölçüm ✅ (30.12.2026, bu commit); test/v2-plan, main'e alınmadı; gerçek koşu en geç 28.02.2027 |
+| Kural geliştirme (v2) | ön kayıt onaylandı (30dd40d); D1 kurallar ✅ (6be2ace), D2 motor ve ölçüm ✅ (e8e31c0), D3 bootstrap, hüküm, rapor ✅ (30.12.2026, bu commit); test/v2-plan, main'e alınmadı; gerçek koşu en geç 28.02.2027 |
 | Faz 3'ün geri kalanı (kural ağırlıkları, öğrenme), Faz 4 (panel) | bekliyor |
 
 **F3-f sonucu:** hisse kararsız, kripto kararsız (gümüşe hüküm verilmez).
@@ -26,8 +26,8 @@ kaydı" ve backtest/results/51935948748/report.md.
 2. Kural geliştirme (v2): D0a ✅ ve D0 ✅ (29.12.2026, 68b213e; test/v2-plan, main'e
    alınmadı). Ön kayıt onaylandı, tanımlar dondu (29.12.2026; iki düzeltme: §14 deneme
    kaydı hükümden sonra, §7 sırada kırılma payı ≤ %5; 30dd40d). D1 kurallar ✅ (6be2ace),
-   D2 motor ve ölçüm ✅ (30.12.2026, bu commit; yalnız sentetik veri). Sırada D3 (bootstrap,
-   hüküm, rapor), ayrı talimatla. Sonra geç giriş.
+   D2 motor ve ölçüm ✅ (e8e31c0), D3 bootstrap, hüküm, rapor ✅ (30.12.2026, bu commit;
+   yalnız sentetik veri). Sırada D4 (kilit ve workflow), ayrı talimatla. Sonra geç giriş.
 
 **Bölünme dilimi (29.12.2026, main'de, c16deff):** hissede |kapanış değişimi|
 %20'yi aşan en yeni kırılma, kırılma mumu dahil son 252 mumun içindeyken varlık
@@ -1018,7 +1018,7 @@ az 50 resmi sonuç.
 - [x] D1 kurallar ✅ (29.12.2026, 6be2ace; test/v2-plan): karar günü, havuz, 12-1 göreli
       güç, XU100 rejimi, K1/K2/K3 seçimi (src/backtest/v2/rules.py); saf fonksiyonlar, yalnız
       sentetik veri. Kural parmak izi 2dabd5cc… değişmedi.
-- [x] D2 motor ve ölçüm ✅ (30.12.2026, bu commit; test/v2-plan, main'e alınmadı; yalnız
+- [x] D2 motor ve ölçüm ✅ (30.12.2026, e8e31c0; test/v2-plan, main'e alınmadı; yalnız
       sentetik veri, gerçek paket açılmadı, getiri hesaplanmadı).
       * src/backtest/v2/engine.py, measure.py, output.py. Kararlar birimlerin karar
         günlerinin birleşimi için bir kez (777 gün); K1, K2, K3 ve hüküm/tekrar ayrı birim.
@@ -1050,6 +1050,46 @@ az 50 resmi sonuç.
       * Süre (sentetik, 100 hisse, 1000 tekrar, yerel tek süreç): karar 0,83 sn/gün, ölçüm ve
         rastgele 0,35 sn/gün → 777 karar günü ≈ 15 dk; GitHub runner'ında ~2 katı bekleniyor
         (doğrulanmadı). Karar günleri bağımsız: gerekirse D4'te paralel koşturulabilir.
+      * D2 okuma kararları (kullanıcı kabul etti, 30.12.2026):
+        a) Tutma kırılması yuvarlanmadan karşılaştırılır: tam %20 kalır, %20,00001 çıkar.
+        b) Rastgele stop da sinyaldeki gibi 8 haneye yuvarlanır; rastgelede adedi 0 olan
+           pozisyon düşer (yerine başkası alınmaz).
+        c) Mevduat oranlarının [giriş − 21 gün, çıkış] dilimlemesi (hızlandırma) tam listeyle
+           aynı sonucu verir; test_rate_window_gives_the_same_deposit_as_the_full_list.
+- [x] D3 bootstrap, hüküm, rapor ✅ (30.12.2026, bu commit; test/v2-plan, main'e alınmadı;
+      yalnız sentetik veri, gerçek paket açılmadı, getiri hesaplanmadı).
+      * src/backtest/v2/bootstrap_v2.py: §6 kümeli bootstrap (v1 bootstrap.distribution import
+        edilir, kopyalanmaz). K1/K2 hafta, ay, çeyrek; K3 çeyrek, yarıyıl. Rastgele %95 (2,5 /
+        97,5), mevduat %98,33 (2,5/3 / 100 − 2,5/3). En geniş aralık, eşitlikte tablodaki ilk.
+        Her hesap kendi default_rng(20261224) üreteci; 10.000 tekrar.
+      * src/backtest/v2/verdict.py: saf (dosya, ağ, saat yok); girdi birim signals.csv
+        satırları. SINANMADI, KARARSIZ (veri), GEÇTİ, KALDI, İZLEMEYE DEĞER, KARARSIZ (§9
+        sırası); sabit sıra K1 → K2 → K3 (§7). Karşılaştırmalar yuvarlanmamış değerle (aralık
+        float, yıl ortalaması tam kesir); verdict.json 6 hane.
+      * src/backtest/v2/report.py: Türkçe rapor; hüküm verdict.py'den gelir, yeniden
+        hesaplanmaz. Aday başına hüküm, gerekçe, n/n_m, kırılma payı, nokta tahminleri, bütün
+        küme aralıkları ve seçilen küme, yıl tablosu, en iyi yıl, 2012-2020, duyarlılıklar,
+        şart tabloları; SINANMADI gerekçesi; K3 az küme notu. PROVA başlığı ve dosya yazımı D4.
+      * Testler: §9 sınırları (299/300, n_m 299/300, alt uç tam 0, mevduat noktası tam 0, tam e
+        ve bir ulp üstü/altı, 29/30 sonuçlu yıl, 4/6 ve 3/6 yıl, tam %60, en iyi yıl çıkınca tam 0,
+        kırılma payı tam %5 / 21/401, sıra K1'de ve K2'de), yüzdelik elle (0..12 → 0,1 / 11,9),
+        en geniş küme ve eşitlik, yuvarlanmamış karşılaştırma, bağımsız yavaş bootstrap ile
+        eşitlik (4 küme × 2 düzey), her hüküm türü için uçtan uca örnek, motor → CSV → hüküm →
+        rapor zinciri. Bozma denemesi (geçici, geri alındı): 18/18 yakalandı.
+      * D3 okuma kararları (ön kayıtla çelişmez; belge yazmadığı için seçildi):
+        1) En iyi yılda eşitlik: eşit en iyi yılların HER BİRİ ayrı ayrı çıkarıldığında kalan
+           ortalama > 0 olmalı (kullanıcı onayı, 30.12.2026).
+        2) Hüküm aralığı her ölçüt (rastgele, mevduat) ve her varyant için ayrı seçilir.
+        3) "En iyi yıl çıkarılınca kalanlar": diğer bütün yılların resmi sonuçları (30'dan az
+           sonuçlu, sayılmayan yıllar dahil).
+        4) Sayılan yıl resmi sonuç sayısıyla (rastgele farkı olmayanlar dahil); yıllık ortalama
+           rastgele farkı olan resmi sonuçlarla.
+        5) §9 sırası harfiyen: GEÇTİ'nin bütün şartları sağlanırsa rastgele üst ucu < e olsa da
+           hüküm GEÇTİ'dir (KALDI'ya bakılmaz).
+        6) Duyarlılıklarda n ≥ 300 şartı yok; yalnız §9'daki aralık ve nokta şartları.
+        7) Ölçülebilir 0 iken kırılma payı tanımsız, "aşmıyor" sayılır (n = 0 olduğundan hüküm
+           zaten KARARSIZ (veri)).
+        8) SINANMADI adayın sayıları ve şart tabloları yine hesaplanır, "keşif" diye yazılır.
 
 ## Faz 4: Panel
 - [ ] Telegram Mini App (Cloudflare, ücretsiz), Streamlit yerine
