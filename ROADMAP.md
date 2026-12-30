@@ -13,7 +13,7 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 | F3-f: gerçek veriyle tek koşu | bitti (26.12): hisse kararsız, kripto kararsız |
 | Savepoint dilimi (bilinen 1 ve 7: tek veritabanı hatası taramayı düşürmesin) | main'de (a78db0a) |
 | Bölünme dilimi (düzeltilmemiş bölünmelerin canlı taramaya etkisi) | main'de (c16deff) |
-| Kural geliştirme (v2) | ön kayıt onaylandı (30dd40d); D1 kurallar ✅ (6be2ace), D2 motor ve ölçüm ✅ (e8e31c0), D3 bootstrap, hüküm, rapor ✅ onaylandı (30.12.2026, 5af49da); sırada D4 (kilit ve workflow); test/v2-plan, main'e alınmadı; gerçek koşu en geç 28.02.2027 |
+| Kural geliştirme (v2) | ön kayıt onaylandı (30dd40d); D1 kurallar ✅ (6be2ace), D2 motor ve ölçüm ✅ (e8e31c0), D3 bootstrap, hüküm, rapor ✅ onaylandı (30.12.2026, 5af49da), D4 kilit, koşu komutu, workflow ✅ (30.12.2026, bu commit; onay bekliyor); sırada D5 (main ve PROVA, v2 dondurma); test/v2-plan, main'e alınmadı; gerçek koşu en geç 28.02.2027 |
 | Faz 3'ün geri kalanı (kural ağırlıkları, öğrenme), Faz 4 (panel) | bekliyor |
 
 **F3-f sonucu:** hisse kararsız, kripto kararsız (gümüşe hüküm verilmez).
@@ -27,7 +27,9 @@ kaydı" ve backtest/results/51935948748/report.md.
    alınmadı). Ön kayıt onaylandı, tanımlar dondu (29.12.2026; iki düzeltme: §14 deneme
    kaydı hükümden sonra, §7 sırada kırılma payı ≤ %5; 30dd40d). D1 kurallar ✅ (6be2ace),
    D2 motor ve ölçüm ✅ (e8e31c0), D3 bootstrap, hüküm, rapor ✅ onaylandı (30.12.2026,
-   5af49da; yalnız sentetik veri). Sırada D4 (kilit ve workflow), ayrı talimatla. Sonra geç
+   5af49da; yalnız sentetik veri), D4 kilit, koşu komutu, workflow ✅ (30.12.2026, bu commit;
+   yalnız sentetik veri, workflow koşturulmadı). Sırada D5 (main ve PROVA, v2 dondurma; elle
+   yapılacaklar "Kural geliştirme (v2)" bölümünde, D5 ve D6 sırası), ayrı talimatla. Sonra geç
    giriş ve "Kullanıcı notları (30.12.2026), v2'den SONRA".
 
 **Bölünme dilimi (29.12.2026, main'de, c16deff):** hissede |kapanış değişimi|
@@ -1091,6 +1093,103 @@ az 50 resmi sonuç.
         7) Ölçülebilir 0 iken kırılma payı tanımsız, "aşmıyor" sayılır (n = 0 olduğundan hüküm
            zaten KARARSIZ (veri)).
         8) SINANMADI adayın sayıları ve şart tabloları yine hesaplanır, "keşif" diye yazılır.
+- [x] D4 kilit, koşu komutu, workflow ✅ (30.12.2026, bu commit; onay bekliyor; test/v2-plan, main'e
+      alınmadı; yalnız sentetik veri, gerçek paket indirilmedi ve açılmadı, getiri hesaplanmadı,
+      workflow koşturulmadı; backtest/v2/frozen.json oluşturulmadı, D5'in işi).
+      * src/backtest/v2/lock_v2.py: dondurma kaydı (kayit: v1 backtest/frozen.json'dan 115 dosya
+        özeti + paket özeti 6afd…5a67 + belge blob'u + parametre özeti + v2 kural parmak izi; varsa
+        üzerine yazmaz) ve tek koşu kilidi (guard, hukum, rapor, raporonly, prova). v1 lock.py'nin
+        veri sınıfları ve github.Api import edilir; v1 dosyaları değişmedi.
+      * src/backtest/v2/run.py: PROVA (varsayılan) ve GERÇEK; komutlar prova-data, attempt, units,
+        verdict, report, fingerprint. Her log satırı kipi yazar ("PROVA · "); hata yalnız aşama,
+        sınıf ve konum. Rapor hükmü CSV'lerden yeniden hesaplar, verdict.json bayt bayt aynı değilse
+        durur. src/backtest/v2/synth_v2.py: tam sayı aritmetiğiyle sentetik paket (tam: 100 hisse,
+        bütün birimler, 1000 tekrar, 10.000 bootstrap; kucuk: 12 hisse, kısa birimler).
+      * .github/workflows/backtest_v2_run.yml: yalnız elle, varsayılan PROVA; contents:read +
+        actions:read; hiçbir secret yok; concurrency backtest-v2-run (iptal yok); guard 30, hukum
+        180, rapor 15 dk. Sıra guard → hukum (yükleme son adım) → rapor. Artifact adları
+        backtest-v2-<iş>-a<deneme> (provada prova-v2-, kilide girmez).
+      * GERÇEK koşudan önce, paket indirilmeden, sırayla (§14, §2.1): (1) tür gercek; (2) onay
+        harfi harfine "GERCEK V2 KOSU 51931110484"; (3) son tarih 28.02.2027 (TR günü); (4)
+        backtest/v2/LOCK.json yok; (5) frozen.json var, okunur, biçim, paket özeti, 115 dosya özeti
+        v1 kaydıyla aynı; (6) belge blob'u; (7) parametre özeti; (8) kural parmak izi (guard'da
+        hesaplanır, hukum guard kaydınınkini alır); (9) çalışma kopyası commit'i = koşu commit'i;
+        (10) kod dondurma (frozen.json tek commit'te eklenmiş, ata, sonra yalnız o dosya; kayıtlı
+        düzeltmede src/backtest/v2/**, tests/**, fixes.json); (11) GitHub: bu koşu gerçek adlı, süren
+        başka koşu yok, hiçbir prova olmayan v2 koşusunda hüküm yok, önceki doğrulanmış denemelerle
+        paket/parametre/parmak izi aynı, fixes.json kayıtları tutarlı; hukum'da bu koşunun guard
+        kaydı; (12) v1 paketi (koşu 51931110484, backtest-frozen) var ve süresi dolmamış. Sonra
+        paket indirilir ve doğrulanır (paket özeti + 115 dosya + evren 100 hisse); deneme kaydı
+        yalnız doğrulamadan sonra yüklenir, doğrulamada duran deneme sayılmaz.
+      * tests/test_v2_v1_intact.py: v1 dosyaları (src/backtest/*.py, backtest/**, docs/BACKTEST.md,
+        backtest_freeze/run/probe.yml; 35 dosya) c16deff blob'larında, docs/BACKTEST_V2.md 30dd40d
+        blob'unda; git ls-tree HEAD ile (CRLF kopyaya bakmaz), sığ klonda da sınandı.
+      * Testler: onay (boş, küçük harf, baş/son boşluk, yanlış numara, eski v1 metni, Türkçe harf),
+        frozen.json yok/bozuk/her özet farklı, hüküm sonrası ikinci koşu ve "Re-run all jobs" RET,
+        "Re-run failed jobs" ile rapor izinli, teknik hatadan sonra aynı kodla yeniden koşma izinli
+        (özet farklıysa RET), kayıtlı düzeltme izinli, canlı kod/belge/workflow düzeltmesi RET, son
+        tarihin günü (23:59 TR) izinli ve ertesi günü (00:00 TR, UTC 21:00) RET, paket yok/süresi
+        dolmuş DUR, belirlenemeyen durum RET, prova kilidi kayıt indirmez ve dosya açmaz, PROVA uçtan
+        uca iki koşu bayt bayt aynı, her çıktıda PROVA, PROVA gerçek kayda/pakete/kilide hiç dokunmaz
+        (dosya açılış denetimi), yarıda düşen koşuda logda sayı ve sembol yok ve çıktı yok, workflow
+        yapısı (tetik, varsayılan, izin, secret, eşzamanlılık, süre, sıra, artifact adları).
+      * Süre: sentetik tam boyut (100 hisse, 777 karar günü, 6 birim, 1000 tekrar, 10.000
+        bootstrap), yerel tek süreç: paket 4,4 sn, doğrulama 2,6 sn, karar 656 sn (0,84 sn/gün),
+        ölçüm ve rastgele 535 sn, yazım 3 sn, hüküm 1,5 sn; toplam ~20 dk (son ~5 dk tam test takımıyla
+        aynı anda koştu). v2 parmak izi ~13 sn. Runner'da ~2 katı bekleniyor (doğrulanmadı; D5'teki tam
+        prova ölçer): hukum ~40-45 dk, sınır 180 dk. Süre rahat: paralelleştirme eklenmedi.
+      * Bozma denemesi (geçici, geri alındı): 26/26 yakalandı: onay (boşluk kırpma, büyük/küçük harf), özet
+        karşılaştırması (dosya, parametre), kilit (hüküm artifact'ı, LOCK.json, ilk denemeyle parmak izi,
+        geniş düzeltme listesi, dondurmadan sonra belge, guard kaydında commit, tek dondurma commit'i),
+        varsayılan kip (workflow env, girdi), tarih sınırı (gün dahil değil, UTC günü), paket süresi,
+        prova gerçek kaydı okur, prova kilidi kayıt indirir, hata mesajı loga, rapor bayt karşılaştırması,
+        gerçek ön kayıt, workflow (secret, eşzamanlılık iptali, push tetiği, geniş izin, provada gerçek
+        paket). "Prova gerçek kaydı okur" ilk denemede kaçtı (depoda kayıt yok, açma görünmüyordu); test
+        sahte kayıt ve kilit dosyaları varken koşacak şekilde sıkılaştırıldı.
+      * D4 okuma kararları (belge yazmadığı ya da prompt'la ayrıştığı için seçildi; onay bekliyor):
+        1) Son tarih Türkiye günüyle; hesap yapan her deneme (guard ve hukum) için; rapor ve RAPOR
+           için değil. 28.02.2027 dahil, 01.03.2027 00:00 TR'den sonra RET ("DUR, karar kullanıcıda").
+        2) RAPOR kipi de workflow'a eklendi (prompt yalnız PROVA ve GERÇEK diyordu; belge §14 rapor
+           koşusunu istiyor ve dondurmadan sonra workflow değişemez).
+        3) frozen.json'a belge blob'u, parametre özeti ve kural parmak izi de yazılır; her gerçek
+           denemede ilk denemeyle ve kayıtla karşılaştırılır (belge yalnız ilk denemeyi yazar).
+        4) Belge özeti git blob'udur (git hash-object), çalışma kopyasının ham baytları değil.
+        5) Kaynak paket koşusu ayrıca doğrulanır: v1 freeze workflow'u, gerçek ad, başarılı, commit
+           v1 LOCK.json'daki freeze_commit (53dd989).
+        6) "Her yerinde PROVA": log satırları, report.md başlığı, verdict.json, run_manifest.json,
+           birim manifest.json'ları ("kip"), KIP.txt, artifact adları ve koşu adı. signals.csv, days.csv
+           ve randoms.csv biçimi değişmedi (D2 çıktısı; sütun eklenmedi).
+        7) fixes.json'daki her kayıt gerçekten doğrulanmış bir denemeye ait olmalı; kayıtsız düzeltme
+           kod dondurmayı açmaz.
+        8) RAPOR'da izinli değişiklik: src/backtest/v2/report.py, tests/**, docs/**, ROADMAP.md,
+           README.md, backtest/v2/LOCK.json (v1 ile aynı "belgeler" okuması). backtest/v2/results/**
+           listede yok: RAPOR gerekirse sonuçlar repoya alınmadan önce yapılır.
+      * D5 elle yapılacaklar (sırayla):
+        1) D4 onayından sonra test/v2-plan CI'da yeşil mi bak (Actions → Test).
+        2) main'e ileri sar (merge --ff-only), push; deploy_worker kapısı yeşil mi bak.
+        3) Actions → "Kural geliştirme (v2) - koşu" → Run workflow: tur prova, prova_boyut kucuk.
+           Üç iş yeşil mi; artifact'lar prova-v2-*; rapor PROVA başlıklı.
+        4) Aynısı prova_boyut tam: hukum süresini not et (sınır 180 dk); "PARMAK İZİ"/"kural
+           parmak izi" satırını not et.
+        5) v1 paket artifact'ının bitişini kontrol et (§14: Actions → "veri dondur" → 51931110484 →
+           Artifacts, ya da API expires_at). Süresi dolmuşsa DUR.
+        6) Yerelde temiz main'de: python -m src.backtest.v2.lock_v2 --job kayit. Yazdığı parmak izi
+           4. adımdaki runner parmak izine eşit değilse DUR (platform farkı; karar kullanıcıda).
+        7) Yalnız backtest/v2/frozen.json'ı commit et (bu dondurma commit'idir), main'e push. Bundan
+           sonra koşuya kadar main'e başka push yok.
+      * D6 elle yapılacaklar (sırayla, en geç 28.02.2027):
+        1) Actions → "Kural geliştirme (v2) - koşu" → Run workflow: tur gercek, onay tam olarak
+           GERCEK V2 KOSU 51931110484 (başında ve sonunda boşluk yok).
+        2) guard RET verirse sebebi oku; teknik değilse DUR. Teknik hata (çökme, zaman aşımı, iptal,
+           runner, artifact indirme) → aynı kodla "Re-run failed jobs" ya da yeni koşu; hata satırını
+           not et (belgeye hüküm üretildikten sonra topluca yazılır).
+        3) hukum yeşilse ve rapor düşerse önce "Re-run failed jobs"; rapor kodunda hata varsa yalnız
+           report.py düzeltilir ve tur rapor, kaynak_kosu <koşu numarası> ile RAPOR koşusu.
+        4) backtest-v2-hukum-a<n> ve backtest-v2-rapor-a<n> artifact'larını indir; report.md,
+           verdict.json, run_manifest.json, birim manifest.json ve signals.csv dosyalarını
+           backtest/v2/results/<koşu numarası>/ altına, backtest/v2/LOCK.json ile birlikte commit et.
+        5) Teknik hatalı denemeleri docs/BACKTEST_V2.md'ye topluca yaz (tarih, koşu, deneme, commit,
+           hata).
 
 ## Kullanıcı notları (30.12.2026), v2'den SONRA
 Bu notlar v2 bitmeden ele alınmaz; v2'ye eklenmez.
@@ -1125,7 +1224,7 @@ Bu notlar v2 bitmeden ele alınmaz; v2'ye eklenmez.
      ci.yml hiçbir secret kullanmaz, veritabanı runner içindeki geçici
      Postgres. Canlıya dokunan workflow'lar (deploy_worker, scan, backup,
      backtest_probe, diagnose_sources) ve geriye dönük test workflow'ları
-     (backtest_freeze, backtest_run; yalnız elle) dal push'unda koşmaz; zamanlı işler ve
+     (backtest_freeze, backtest_run, backtest_v2_run; yalnız elle) dal push'unda koşmaz; zamanlı işler ve
      Worker tetikleri main'den çalışır (tests/test_workflow_triggers.py).
      Sınır: GitHub dal push'unda da repo secret'larını workflow'lara açar;
      güvence "dal koşusu secret kullanmıyor" kuralı ve testi. Secret'ları

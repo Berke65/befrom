@@ -1,0 +1,231 @@
+name: Kural geliştirme (v2) - koşu
+run-name: ${{ inputs.tur == 'gercek' && 'GERÇEK' || inputs.tur == 'rapor' && 'RAPOR' || 'PROVA' }} - v2 koşu
+
+# Yalnız elle. docs/BACKTEST_V2.md §14 bağlayıcı; v1 workflow'u, kilidi ve dosyaları kullanılmaz.
+# - Varsayılan PROVA: sentetik paket (src/backtest/v2/synth_v2.py), gerçek pakete ve kilide dokunmaz.
+# - GERÇEK: v1 paketi (koşu 51931110484, artifact backtest-frozen), backtest/v2/frozen.json ile
+#   doğrulanır; onay tam olarak "GERCEK V2 KOSU 51931110484". Kilit (src/backtest/v2/lock_v2.py)
+#   her işin başında ve paket indirilmeden önce.
+# - RAPOR: hesap yok; kaynak gerçek koşunun hükmünden rapor, verdict.json bayt bayt aynı olmalı.
+# Hiçbir secret ve veritabanı adresi verilmez; hesap ağsız ve sessizdir (src/backtest/v2/run.py).
+# Sıra: guard → hukum (hüküm artifact'ı son adım) → rapor.
+# Süre (sentetik, tam boyut, yerel tek süreç): bkz. ROADMAP D4. Sınır: guard 30, hukum 180, rapor 15 dk.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tur:
+        description: "prova (sentetik), gercek ya da rapor"
+        type: choice
+        options: [prova, gercek, rapor]
+        default: prova
+      onay:
+        description: "Yalnız gerçek için, tam olarak: GERCEK V2 KOSU 51931110484"
+        type: string
+        default: ""
+      prova_boyut:
+        description: "Yalnız prova: tam (gerçek koşunun boyutu) ya da kucuk (bağlantı provası)"
+        type: choice
+        options: [tam, kucuk]
+        default: tam
+      kaynak_kosu:
+        description: "Yalnız rapor: hükmü üreten gerçek v2 koşusunun numarası"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: backtest-v2-run
+  cancel-in-progress: false
+
+env:
+  TUR: ${{ inputs.tur == 'gercek' && 'gercek' || inputs.tur == 'rapor' && 'rapor' || 'prova' }}
+  ONEK: ${{ inputs.tur == 'gercek' && 'backtest-v2' || inputs.tur == 'rapor' && 'backtest-v2' || 'prova-v2' }}
+  BOYUT: ${{ inputs.prova_boyut == 'kucuk' && 'kucuk' || 'tam' }}
+  KAYNAK: ${{ inputs.kaynak_kosu }}
+
+jobs:
+  guard:
+    name: guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Bağımlılıklar
+        run: pip install -r requirements.txt
+
+      - name: Kilit (paket açılmadan önce)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ONAY: ${{ inputs.onay }}
+        run: |
+          case "$TUR" in
+            gercek) python -m src.backtest.v2.lock_v2 --job guard --out attempt ;;
+            rapor) python -m src.backtest.v2.lock_v2 --job raporonly --source-run "$KAYNAK" ;;
+            *) python -m src.backtest.v2.lock_v2 --job prova ;;
+          esac
+
+      - name: Gerçek paketi indir (yalnız gerçek, kilitten sonra)
+        if: env.TUR == 'gercek'
+        uses: actions/download-artifact@v7
+        with:
+          name: backtest-frozen
+          run-id: 51931110484
+          github-token: ${{ github.token }}
+          path: data
+
+      - name: Sentetik paket (yalnız prova)
+        if: env.TUR == 'prova'
+        run: python -m src.backtest.v2.run prova-data --size "$BOYUT" --out data
+
+      - name: Paket doğrulama ve deneme kaydı
+        if: env.TUR != 'rapor'
+        run: |
+          case "$TUR" in
+            gercek) python -m src.backtest.v2.run attempt --kind gercek --data data/bundle --pre attempt/pre.json --out attempt ;;
+            *) python -m src.backtest.v2.run attempt --kind prova --data data/bundle --expect data/expect.json --out attempt ;;
+          esac
+
+      - name: Deneme kaydı
+        if: env.TUR != 'rapor'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.ONEK }}-attempt-a${{ github.run_attempt }}
+          path: attempt/
+          if-no-files-found: error
+          retention-days: 90
+
+  hukum:
+    name: hukum
+    needs: guard
+    if: inputs.tur != 'rapor'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Bağımlılıklar
+        run: pip install -r requirements.txt
+
+      - name: Kilit (paket açılmadan önce)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ONAY: ${{ inputs.onay }}
+        run: |
+          if [ "$TUR" = "gercek" ]; then
+            python -m src.backtest.v2.lock_v2 --job hukum --out attempt
+          else
+            python -m src.backtest.v2.lock_v2 --job prova
+          fi
+
+      - name: Gerçek paketi indir (yalnız gerçek, kilitten sonra)
+        if: env.TUR == 'gercek'
+        uses: actions/download-artifact@v7
+        with:
+          name: backtest-frozen
+          run-id: 51931110484
+          github-token: ${{ github.token }}
+          path: data
+
+      - name: Sentetik paket (yalnız prova)
+        if: env.TUR == 'prova'
+        run: python -m src.backtest.v2.run prova-data --size "$BOYUT" --out data
+
+      - name: Paket doğrulama
+        run: |
+          case "$TUR" in
+            gercek) python -m src.backtest.v2.run attempt --kind gercek --data data/bundle --pre attempt/pre.json --out attempt ;;
+            *) python -m src.backtest.v2.run attempt --kind prova --data data/bundle --expect data/expect.json --out attempt ;;
+          esac
+
+      - name: Birimler (K1, K2, K3; hüküm ve tekrar)
+        run: |
+          case "$TUR" in
+            gercek) python -m src.backtest.v2.run units --kind gercek --data data/bundle --out hukum_out ;;
+            *) python -m src.backtest.v2.run units --kind prova --size "$BOYUT" --data data/bundle --expect data/expect.json --out hukum_out ;;
+          esac
+
+      - name: Hüküm
+        run: |
+          case "$TUR" in
+            gercek) python -m src.backtest.v2.run verdict --kind gercek --units hukum_out/units --attempt attempt/attempt.json --data data/bundle --out hukum_out ;;
+            *) python -m src.backtest.v2.run verdict --kind prova --size "$BOYUT" --units hukum_out/units --attempt attempt/attempt.json --data data/bundle --out hukum_out ;;
+          esac
+
+      # Son adım: yalnız önceki her adım başarılıysa. Hukum düşerse hiçbir çıktı yüklenmez.
+      - name: Hüküm çıktıları
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.ONEK }}-hukum-a${{ github.run_attempt }}
+          path: hukum_out/
+          if-no-files-found: error
+          retention-days: 90
+
+  rapor:
+    name: rapor
+    needs: [guard, hukum]
+    if: >-
+      always() && (
+      (inputs.tur != 'rapor' && needs.hukum.result == 'success') ||
+      (inputs.tur == 'rapor' && needs.guard.result == 'success'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Bağımlılıklar
+        run: pip install -r requirements.txt
+
+      - name: Kilit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$TUR" in
+            gercek) python -m src.backtest.v2.lock_v2 --job rapor ;;
+            rapor) python -m src.backtest.v2.lock_v2 --job raporonly --source-run "$KAYNAK" ;;
+            *) python -m src.backtest.v2.lock_v2 --job prova ;;
+          esac
+
+      - name: Hüküm çıktılarını indir
+        uses: actions/download-artifact@v7
+        with:
+          pattern: ${{ env.ONEK }}-hukum-a*
+          run-id: ${{ env.TUR == 'rapor' && env.KAYNAK || github.run_id }}
+          github-token: ${{ github.token }}
+          path: hukum_in
+
+      - name: Rapor (hüküm yeniden hesaplanır, verdict.json bayt bayt aynı olmalı)
+        run: python -m src.backtest.v2.run report --kind "$TUR" --hukum hukum_in --out rapor_out --summary
+
+      - name: Rapor çıktıları
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.ONEK }}-rapor-a${{ github.run_attempt }}
+          path: rapor_out/
+          if-no-files-found: error
+          retention-days: 90

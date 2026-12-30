@@ -20,7 +20,7 @@ from src.ci.gate import find_tested_run, jobs_complete, run_counts
 WORKFLOWS = Path(".github/workflows")
 LIVE_ONLY = (
     "scan.yml", "backup.yml", "backtest_probe.yml", "diagnose_sources.yml",
-    "backtest_freeze.yml", "backtest_run.yml",
+    "backtest_freeze.yml", "backtest_run.yml", "backtest_v2_run.yml",
 )
 
 
