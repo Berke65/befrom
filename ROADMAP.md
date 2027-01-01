@@ -1355,7 +1355,13 @@ Bu notlar v2 bitmeden ele alınmaz; v2'ye eklenmez.
    "Mevcut pozisyon + yeni öneri ≤ %25" testi de yok. Düzeltme ve test gerçek paradan önce.
 6. **Çakışan öneriler:** aynı hissenin çakışan önerileri karnede ve Kaçırdıklarım'da çift ağırlıkla
    sayılıyor, uyarı yok. Ek (01.01.2027): tekrar öneriler listede işaretlensin; toplam bir de
-   tekrarsız (her hissenin yalnız ilk önerisiyle) verilsin.
+   tekrarsız verilsin. Tekrar tanımı (01.01.2027 onaylı): kaçırılan B, aynı varlıkta önceki bir
+   KAÇIRILAN A hâlâ takipteyken gelmişse tekrardır. Takipte: A'nın gölgesi var ve çıkışı yok ya da
+   B'nin sinyal gününden sonra (`exit_date > signal_date`). Alınmış A'dan sonra gelen B tekrar değildir.
+   Takip bittikten sonra gelen yeni öneri de tekrar değildir. Tekrarsız toplam = tekrar olmayanların toplamı.
+   - [x] Kaçırdıklarım kısmı ✅ (01.01.2027, bu commit; test/kacirdiklarim-toplam, main'e alınmadı).
+     Satırda ", tekrar" yazar; toplamın yanında "tekrarsız: … (n tekrar)" yazar.
+   - [ ] Karnedeki çift sayım: AÇIK, ayrı iş.
 7. **"Süresi doldu" yazısı:** takibin bittiği sanılıyor, oysa dolan karar süresi. Daha açık yazılsın.
 
 Ek notlar (01.01.2027):
@@ -1365,6 +1371,18 @@ Ek notlar (01.01.2027):
    Toplam kaç öneriyi kapsadığını yazsın; biten ve süren öneriler ayrı gösterilsin.
 9. **Toplam bütçeyle yapılamaz:** aynı toplam 13.000 TL bütçeyle elde edilemezdi; girişi olan 9 öneri
    yaklaşık 27.800 TL ister. Satırda gereken para ve "bu toplam bütçeyi aşar" uyarısı yazılsın.
+   - [x] Not 8 ve 9 ✅ (01.01.2027, bu commit; test/kacirdiklarim-toplam; main'e alınmaz, v2 gerçek koşusu
+     D6 bitene kadar dalda bekler). Yalnız gösterim değişti, ölçüm ve kayıt aynı, migration yok.
+     Değişen dosyalar: worker/src/sql.ts MISSED_LIST_SQL, menu.ts, trade.ts. Toplamlar LIMIT'ten önce,
+     numeric olarak hesaplanıyor. Ekrana yazılanlar: "Toplam, N öneri (son 10 tanesi listede)", Biten n: …,
+     Süren n: … (fiyatsız sayısı), "Girişi bekleyen n: toplama girmez", Hepsi/tekrarsız, "Listede olmayan n öneri: …",
+     "Hepsini almak X TL isterdi (n giriş × lot, komisyon dahil); tek bütçeyle yapılamayabilir."
+     Gereken para = Σ giriş × lot × (1 + komisyon), yalnız giriş tarafı. Ekranda tam TL'ye yuvarlanır, SQL'de
+     kuruşuyla kalır. Nakit ya da bütçeyle karşılaştırılmaz. closed/open dışındaki her durum
+     "bekleyen" sayılır, yani sınıflanmayan satır kalmaz. Metin 4096'yı aşarsa liste satırları sondan kısalır,
+     özet kalır. Sınama: vitest (menu.test.ts) ve gerçek Postgres
+     (tests/test_worker_sql.py::test_missed_list_splits_totals_marks_repeats_and_costs, yalnız CI'da koşar;
+     yerelde TEST_DATABASE_URL yok).
 10. **Tatil günü taraması:** canlı tarama tatil günlerinde de koşuyor (01.01.2027 18:31'de görüldü);
     geriye dönük test tatilde taramıyor. Tekrar kuralı yüzünden (not 1) ek sinyal çıkabilir; canlı
     ile test arasında fark yaratır. İncelenecek.

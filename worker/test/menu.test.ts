@@ -12,6 +12,7 @@ import {
   reportText,
   type DetailRow,
   type MissedRow,
+  type MissedSummary,
 } from "../src/menu";
 import { insertTrade } from "../src/sql";
 
@@ -54,11 +55,130 @@ describe("menü metinleri", () => {
   });
 
   it("says the missed list includes commission and totals every missed signal", () => {
-    const text = missedText([missed()], 12, "-150.25");
+    const text = missedText([missed()], summary({ totalCount: 1, openCount: 1, totalPnl: "-150.25", openPnl: "-150.25" }));
     expect(text).toContain("👻 Kaçırdıklarım (komisyon dahil)");
-    expect(text).toContain("Son 1 tanesi gösteriliyor.");
-    expect(text).toContain("Toplam: -150,25 TL");
-    expect(missedText([], 0, null)).toBe("Kaçırılan sinyal yok.");
+    expect(text).toContain("Toplam, 1 öneri:");
+    expect(text).toContain("• Hepsi: -150,25 TL");
+    expect(text).not.toContain("listede");
+  });
+
+  it("empty list stays one line", () => {
+    expect(missedText([], summary())).toBe("Kaçırılan sinyal yok.");
+  });
+
+  it("with more than 10 missed, says the scope and the hidden count and amount", () => {
+    const rows = Array.from({ length: 10 }, (_, index) => missed({ signalId: 100 - index }));
+    const text = missedText(rows, summary({
+      totalCount: 14,
+      closedCount: 6,
+      closedPnl: "410.2",
+      openCount: 5,
+      openPnl: "211.09",
+      waitingCount: 3,
+      totalPnl: "621.29",
+      hiddenCount: 4,
+      hiddenPnl: "375.47",
+    }));
+    expect(text).toContain("Toplam, 14 öneri (son 10 tanesi listede):");
+    expect(text).toContain("• Listede olmayan 4 öneri: +375,47 TL");
+  });
+
+  it("splits finished and running totals and keeps waiting ones out", () => {
+    const text = missedText([missed()], summary({
+      totalCount: 14,
+      closedCount: 6,
+      closedPnl: "410.2",
+      openCount: 5,
+      openPnl: "211.09",
+      waitingCount: 3,
+      totalPnl: "621.29",
+    }));
+    expect(text).toContain("• Biten 6: +410,20 TL");
+    expect(text).toContain("• Süren 5: +211,09 TL");
+    expect(text).toContain("• Girişi bekleyen 3: toplama girmez");
+    expect(text).toContain("• Hepsi: +621,29 TL");
+  });
+
+  it("marks repeats and gives the total without them", () => {
+    expect(missedLine(missed({ isRepeat: true })))
+      .toBe("#42 AHGAZ (03.12, süresi doldu, tekrar) → alsaydın şu an +412 TL (%12,7) 🟢 · stopa %4,1");
+    expect(missedLine(missed({ isRepeat: false }))).not.toContain("tekrar");
+    const text = missedText([missed({ isRepeat: true }), missed({ signalId: 41 })], summary({
+      totalCount: 2,
+      openCount: 2,
+      openPnl: "824",
+      totalPnl: "824",
+      repeatCount: 1,
+      uniquePnl: "412",
+    }));
+    expect(text).toContain("• Hepsi: +824 TL · tekrarsız: +412 TL (1 tekrar)");
+    const none = missedText([missed()], summary({ totalCount: 1, openCount: 1, openPnl: "412", totalPnl: "412" }));
+    expect(none).not.toContain("tekrarsız");
+  });
+
+  it("with only waiting signals, shows no finished, running, total or money line", () => {
+    const text = missedText(
+      [missed({ shadowStatus: "waiting_entry", netPnl: null, netPct: null })],
+      summary({ totalCount: 1, waitingCount: 1 }),
+    );
+    expect(text).toContain("• Girişi bekleyen 1: toplama girmez");
+    expect(text).not.toContain("Biten");
+    expect(text).not.toContain("Süren");
+    expect(text).not.toContain("Hepsi");
+    expect(text).not.toContain("Hepsini almak");
+  });
+
+  it("says the money needed in whole TL and that one budget may not cover it", () => {
+    const text = missedText([missed()], summary({
+      totalCount: 1,
+      openCount: 1,
+      openUnpriced: 1,
+      openPnl: null,
+      entryCount: 11,
+      entryCost: "27812.50",
+    }));
+    expect(text).toContain(
+      "Hepsini almak 27.813 TL isterdi (11 giriş × lot, komisyon dahil); tek bütçeyle yapılamayabilir.",
+    );
+    expect(text).toContain("• Süren 1: fiyat yok (1 tanesinde fiyat yok)");
+  });
+
+  it("stays within the Telegram limit and keeps the summary when cut", () => {
+    const full = summary({
+      totalCount: 140,
+      closedCount: 60,
+      closedPnl: "-12345678.91",
+      openCount: 50,
+      openUnpriced: 3,
+      openPnl: "-12345678.91",
+      waitingCount: 30,
+      totalPnl: "-24691357.82",
+      repeatCount: 40,
+      uniquePnl: "-12345678.91",
+      hiddenCount: 130,
+      hiddenPnl: "-12345678.91",
+      entryCount: 110,
+      entryCost: "123456789.12",
+    });
+    const rows = Array.from({ length: 10 }, (_, index) => missed({
+      signalId: 99999 - index,
+      symbol: "ABCDEFGHIJ.IS",
+      decisionStatus: "expired",
+      isRepeat: true,
+      netPnl: "-1234567.89",
+      netPct: "-99.99",
+      stopDistancePct: "99.99",
+    }));
+    const text = missedText(rows, full);
+    expect(text.length).toBeLessThanOrEqual(4096);
+    expect(text).not.toContain("kısaltıldı");
+
+    const huge = rows.map((row) => ({ ...row, symbol: `${"X".repeat(600)}.IS` }));
+    const cut = missedText(huge, full);
+    expect(cut.length).toBeLessThanOrEqual(4096);
+    expect(cut).toMatch(/… \d+ satır kısaltıldı/);
+    expect(cut).toContain("Hepsini almak 123.456.789 TL isterdi");
+    expect(cut).toContain("Giriş sinyalden sonraki mumun açılışı; stop kuralı uygulanır.");
   });
 
   it("shows the entry, today, extremes, stop, net result and benchmark in the detail", () => {
@@ -297,6 +417,26 @@ function missed(overrides: Partial<MissedRow> = {}): MissedRow {
     netPnl: "412",
     netPct: "12.7",
     stopDistancePct: "4.1",
+    ...overrides,
+  };
+}
+
+function summary(overrides: Partial<MissedSummary> = {}): MissedSummary {
+  return {
+    totalCount: 0,
+    totalPnl: null,
+    closedCount: 0,
+    closedPnl: null,
+    openCount: 0,
+    openUnpriced: 0,
+    openPnl: null,
+    waitingCount: 0,
+    repeatCount: 0,
+    uniquePnl: null,
+    hiddenCount: 0,
+    hiddenPnl: null,
+    entryCount: 0,
+    entryCost: null,
     ...overrides,
   };
 }

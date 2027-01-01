@@ -336,12 +336,41 @@ FROM v_positions
 WHERE asset_id = $1::bigint
 `;
 
+/** Kaçırdıklarım listesinde gösterilen satır sayısı. */
+export const MISSED_LIMIT = 10;
+
 /**
  * Kaçırdıklarım: tek ölçüm tanımı (giriş ertesi açılış, stop/gap, komisyon dahil).
- * Rakamlar Python'un paper_positions'a yazdığı alanlardır; burada hesap yapılmaz.
- * Toplamlar LIMIT'ten önce, bütün kaçırılanlar üzerinden.
+ * Rakamlar Python'un paper_positions'a yazdığı alanlardır; ölçüm hesabı yapılmaz,
+ * yalnız gösterim toplamları (numeric, kuruşuyla) burada alınır.
+ * Toplamlar LIMIT'ten önce, bütün kaçırılanlar üzerinden:
+ * - closed / open / diğer (giriş bekleyen, gölgesiz) sayıları; her satır tam bir gruba düşer.
+ * - is_repeat: aynı varlıkta daha önceki KAÇIRILAN bir öneri, bu önerinin sinyal günü
+ *   kapanışında hâlâ takipteydi (çıkışı yok ya da sinyal gününden sonra).
+ * - entry_cost: giriş x lot x (1 + komisyon); girişi yoksa NULL.
  */
 export const MISSED_LIST_SQL = `
+WITH tracked AS (
+    SELECT t.*, s.asset_id
+    FROM v_signal_tracking AS t
+    JOIN signals AS s ON s.id = t.signal_id
+), missed AS (
+    SELECT
+        m.*,
+        EXISTS (
+            SELECT 1
+            FROM tracked AS prev
+            WHERE prev.asset_id = m.asset_id
+              AND prev.decision_status IN ('skipped', 'expired')
+              AND (prev.signal_date, prev.signal_id) < (m.signal_date, m.signal_id)
+              AND prev.shadow_status IS NOT NULL
+              AND (prev.exit_date IS NULL OR prev.exit_date > m.signal_date)
+        ) AS is_repeat,
+        m.entry_price * m.suggested_quantity * (1 + m.fee_rate) AS entry_cost,
+        ROW_NUMBER() OVER (ORDER BY m.signal_date DESC, m.signal_id DESC) AS rn
+    FROM tracked AS m
+    WHERE m.decision_status IN ('skipped', 'expired')
+)
 SELECT
     signal_id,
     symbol,
@@ -354,12 +383,27 @@ SELECT
     net_pnl_try::text AS net_pnl_try,
     net_return_pct::text AS net_return_pct,
     stop_distance_pct::text AS stop_distance_pct,
+    is_repeat,
     COUNT(*) OVER () AS total_count,
-    (SUM(net_pnl_try) OVER ())::text AS total_pnl
-FROM v_signal_tracking
-WHERE decision_status IN ('skipped', 'expired')
-ORDER BY signal_date DESC, signal_id DESC
-LIMIT 10
+    (SUM(net_pnl_try) OVER ())::text AS total_pnl,
+    COUNT(*) FILTER (WHERE shadow_status = 'closed') OVER () AS closed_count,
+    (SUM(net_pnl_try) FILTER (WHERE shadow_status = 'closed') OVER ())::text AS closed_pnl,
+    COUNT(*) FILTER (WHERE shadow_status = 'open') OVER () AS open_count,
+    COUNT(*) FILTER (WHERE shadow_status = 'open' AND net_pnl_try IS NULL) OVER () AS open_unpriced,
+    (SUM(net_pnl_try) FILTER (WHERE shadow_status = 'open') OVER ())::text AS open_pnl,
+    COUNT(*) FILTER (
+        WHERE shadow_status IS DISTINCT FROM 'closed'
+          AND shadow_status IS DISTINCT FROM 'open'
+    ) OVER () AS waiting_count,
+    COUNT(*) FILTER (WHERE is_repeat) OVER () AS repeat_count,
+    (SUM(net_pnl_try) FILTER (WHERE NOT is_repeat) OVER ())::text AS unique_pnl,
+    COUNT(*) FILTER (WHERE rn > ${MISSED_LIMIT}) OVER () AS hidden_count,
+    (SUM(net_pnl_try) FILTER (WHERE rn > ${MISSED_LIMIT}) OVER ())::text AS hidden_pnl,
+    COUNT(entry_cost) OVER () AS entry_count,
+    (SUM(entry_cost) OVER ())::text AS entry_cost
+FROM missed
+ORDER BY rn
+LIMIT ${MISSED_LIMIT}
 `;
 
 export const MISSED_DETAIL_SQL = `

@@ -25,6 +25,7 @@ import {
   detailKeyboard,
   normalizeSymbol,
   type MissedRow,
+  type MissedSummary,
   type PositionRow,
 } from "./menu";
 import {
@@ -171,13 +172,9 @@ async function sendPortfolio(chat: number, ctx: HandlerContext): Promise<void> {
 async function sendMissed(chat: number, ctx: HandlerContext): Promise<void> {
   const raw = await ctx.db.query(MISSED_LIST_SQL);
   const rows = raw.map(missedFrom);
-  const totalCount = raw.length === 0 ? 0 : Number(raw[0].total_count);
-  const totalPnl = raw.length === 0 || raw[0].total_pnl === null || raw[0].total_pnl === undefined
-    ? null
-    : String(raw[0].total_pnl);
   await ctx.telegram("sendMessage", {
     chat_id: chat,
-    text: missedText(rows, totalCount, totalPnl),
+    text: missedText(rows, missedSummaryFrom(raw[0])),
     reply_markup: rows.length === 0 ? undefined : detailKeyboard(rows),
   });
 }
@@ -587,6 +584,28 @@ function missedFrom(row: Record<string, unknown>): MissedRow {
     netPnl: textOrNull(row.net_pnl_try),
     netPct: textOrNull(row.net_return_pct),
     stopDistancePct: textOrNull(row.stop_distance_pct),
+    isRepeat: row.is_repeat === true,
+  };
+}
+
+/** Toplamlar her satırda aynı (pencere fonksiyonu); satır yoksa hepsi sıfır. */
+function missedSummaryFrom(row: Record<string, unknown> | undefined): MissedSummary {
+  const count = (value: unknown) => (value === null || value === undefined ? 0 : Number(value));
+  return {
+    totalCount: count(row?.total_count),
+    totalPnl: textOrNull(row?.total_pnl),
+    closedCount: count(row?.closed_count),
+    closedPnl: textOrNull(row?.closed_pnl),
+    openCount: count(row?.open_count),
+    openUnpriced: count(row?.open_unpriced),
+    openPnl: textOrNull(row?.open_pnl),
+    waitingCount: count(row?.waiting_count),
+    repeatCount: count(row?.repeat_count),
+    uniquePnl: textOrNull(row?.unique_pnl),
+    hiddenCount: count(row?.hidden_count),
+    hiddenPnl: textOrNull(row?.hidden_pnl),
+    entryCount: count(row?.entry_count),
+    entryCost: textOrNull(row?.entry_cost),
   };
 }
 

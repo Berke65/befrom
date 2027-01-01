@@ -386,6 +386,147 @@ def test_missed_detail_and_report_read_the_single_measure(clean_db) -> None:
     assert report == {"total": 2, "bought": 0, "skipped": 1, "pending": 0, "expired": 1}
 
 
+def test_missed_list_splits_totals_marks_repeats_and_costs(clean_db) -> None:
+    """Kaçırdıklarım toplamları: biten/süren/bekleyen ayrımı, gizli satırlar, tekrar ve
+    gereken para. Tekrar yalnız önceki KAÇIRILAN öneri hâlâ takipteyken (çıkış > sinyal günü)."""
+    with clean_db.begin() as conn:
+
+        def asset(symbol: str) -> int:
+            return conn.execute(
+                text(
+                    """
+                    INSERT INTO assets (symbol, name, asset_type, created_at)
+                    VALUES (:s, :s, 'stock', now())
+                    RETURNING id
+                    """
+                ),
+                {"s": symbol},
+            ).scalar_one()
+
+        def signal(asset_id: int, day: str, decision: str) -> int:
+            signal_id = conn.execute(
+                text(
+                    """
+                    INSERT INTO signals (
+                        asset_id, signal_date, price, total_score, triggered_rules,
+                        indicators_snapshot, suggested_amount_try, suggested_quantity,
+                        suggested_stop_price, created_at
+                    )
+                    VALUES (:a, CAST(:d AS date), 50, 6, '[]'::jsonb, '{}'::jsonb, 500, 10, 40, now())
+                    RETURNING id
+                    """
+                ),
+                {"a": asset_id, "d": day},
+            ).scalar_one()
+            conn.execute(
+                text("INSERT INTO signal_decisions (signal_id, status) VALUES (:s, :st)"),
+                {"s": signal_id, "st": decision},
+            )
+            return signal_id
+
+        def paper(
+            signal_id: int,
+            asset_id: int,
+            day: str,
+            status: str,
+            entry: str | None = None,
+            exit_day: str | None = None,
+            pnl: str | None = None,
+        ) -> None:
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO paper_positions (
+                        book, signal_id, asset_id, status, quantity, stop_price, signal_date,
+                        entry_date, entry_price, exit_date, exit_reason, fee_rate, net_pnl_try
+                    )
+                    VALUES (
+                        'shadow', :s, :a, :st, 10, 40, CAST(:d AS date),
+                        CASE WHEN CAST(:e AS numeric) IS NULL THEN NULL
+                             ELSE CAST(:d AS date) + 1 END,
+                        CAST(:e AS numeric), CAST(:x AS date),
+                        CASE WHEN CAST(:x AS date) IS NULL THEN NULL ELSE 'stop' END,
+                        CASE WHEN CAST(:e AS numeric) IS NULL THEN NULL ELSE 0.002 END,
+                        CAST(:p AS numeric)
+                    )
+                    """
+                ),
+                {"s": signal_id, "a": asset_id, "st": status, "d": day, "e": entry,
+                 "x": exit_day, "p": pnl},
+            )
+
+        x = asset("AHGAZ.IS")
+        y = asset("THYAO.IS")
+        # X: x1 kapalı (çıkış 11-10); x2 onun takibinde → tekrar; x3 x1'in çıkış günü → sınır,
+        # tekrar değil; x4 (gölgesiz) ve x5 (giriş bekliyor) açık x3'ün takibinde → tekrar.
+        x1 = signal(x, "2026-11-02", "skipped")
+        paper(x1, x, "2026-11-02", "closed", "50", "2026-11-10", "-51.90")
+        x2 = signal(x, "2026-11-05", "expired")
+        paper(x2, x, "2026-11-05", "closed", "48", "2026-11-09", "20.00")
+        x3 = signal(x, "2026-11-10", "skipped")
+        paper(x3, x, "2026-11-10", "open", "52", None, "15.50")
+        x4 = signal(x, "2026-11-12", "skipped")
+        x5 = signal(x, "2026-11-13", "expired")
+        paper(x5, x, "2026-11-13", "waiting_entry")
+        # Y: alınmış y1 açıkken gelen kaçırılan y2 tekrar DEĞİL; y2 açık, fiyatsız.
+        y1 = signal(y, "2026-11-02", "bought")
+        paper(y1, y, "2026-11-02", "open", "100", None, "30.00")
+        y2 = signal(y, "2026-11-04", "skipped")
+        paper(y2, y, "2026-11-04", "open", "100", None, None)
+        # Z: her biri ayrı varlıkta, eski, kapalı; en eski ikisi listede görünmez.
+        z_pnls = ["10", "-5", "7.25", "3", "-2.5", "1"]
+        z_ids = []
+        for index, pnl in enumerate(z_pnls, start=1):
+            z = asset(f"Z{index}.IS")
+            sid = signal(z, f"2026-10-0{index}", "skipped")
+            paper(sid, z, f"2026-10-0{index}", "closed", "10", f"2026-10-1{index}", pnl)
+            z_ids.append(sid)
+
+    catalog = {entry["name"]: entry["query"]["text"] for entry in _load_worker_catalog()}
+    import psycopg
+    from psycopg.rows import dict_row
+
+    with psycopg.connect(_psycopg_url(), row_factory=dict_row) as conn:
+        rows = conn.execute(*_convert_placeholders(catalog["MISSED_LIST_SQL"], [])).fetchall()
+
+    def dec(value) -> Decimal:
+        return Decimal("0") if value is None else Decimal(value)
+
+    assert len(rows) == 10
+    assert y1 not in [row["signal_id"] for row in rows]
+    assert [row["signal_id"] for row in rows][-2:] == [z_ids[3], z_ids[2]]
+    repeat = {row["signal_id"]: row["is_repeat"] for row in rows}
+    assert repeat[x2] is True
+    assert repeat[x3] is False
+    assert repeat[x4] is True
+    assert repeat[x5] is True
+    assert repeat[x1] is False
+    assert repeat[y2] is False
+    assert all(repeat[sid] is False for sid in z_ids[2:])
+
+    top = rows[0]
+    # Her satır bir gruba düşer; grup tutarları toplamı verir (NULL = 0, tam eşit).
+    assert top["total_count"] == 12
+    assert top["closed_count"] + top["open_count"] + top["waiting_count"] == top["total_count"]
+    assert dec(top["closed_pnl"]) + dec(top["open_pnl"]) == dec(top["total_pnl"])
+    assert top["closed_count"] == 8
+    assert dec(top["closed_pnl"]) == Decimal("-18.15")
+    assert top["open_count"] == 2
+    assert top["open_unpriced"] == 1
+    assert dec(top["open_pnl"]) == Decimal("15.50")
+    assert top["waiting_count"] == 2
+    assert dec(top["total_pnl"]) == Decimal("-2.65")
+    assert top["repeat_count"] == 3
+    assert dec(top["unique_pnl"]) == Decimal("-22.65")
+    assert top["hidden_count"] == 2
+    assert dec(top["hidden_pnl"]) == Decimal("5")
+    # Giriş x lot x (1 + komisyon), kuruşuyla: (50+48+52+100+6*10) * 10 * 1.002.
+    assert top["entry_count"] == 10
+    assert dec(top["entry_cost"]) == Decimal("3106.2")
+    # Toplamlar her satırda aynı.
+    assert {row["total_count"] for row in rows} == {12}
+
+
 
 # --- MARK_DISPATCHED_SQL: bütün modların tetikleyicisi (g4) ---------------------------
 # run_slots kuralları (0006_run_slots.py): slot_key PK, status CHECK

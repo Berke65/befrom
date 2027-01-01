@@ -51,7 +51,32 @@ export interface MissedRow {
   netPnl: string | null;
   netPct: string | null;
   stopDistancePct: string | null;
+  /** Aynı varlıkta önceki kaçırılan öneri hâlâ takipteyken geldi. */
+  isRepeat?: boolean;
 }
+
+/**
+ * Kaçırdıklarım toplamları (MISSED_LIST_SQL, bütün kaçırılanlar üzerinden).
+ * Tutarlar numeric metni; hiç fiyatlı satır yoksa null.
+ */
+export interface MissedSummary {
+  totalCount: number;
+  totalPnl: string | null;
+  closedCount: number;
+  closedPnl: string | null;
+  openCount: number;
+  openUnpriced: number;
+  openPnl: string | null;
+  waitingCount: number;
+  repeatCount: number;
+  uniquePnl: string | null;
+  hiddenCount: number;
+  hiddenPnl: string | null;
+  entryCount: number;
+  entryCost: string | null;
+}
+
+export const TELEGRAM_TEXT_LIMIT = 4096;
 
 export interface DetailRow {
   signalId: number;
@@ -202,7 +227,8 @@ export function sellKeyboard(rows: PositionRow[]) {
 
 export function missedLine(row: MissedRow): string {
   const name = displayName(row.symbol, row.assetType);
-  const head = `#${row.signalId} ${name} (${shortDay(row.signalDate)}, ${decisionLabel(row.decisionStatus)})`;
+  const repeat = row.isRepeat ? ", tekrar" : "";
+  const head = `#${row.signalId} ${name} (${shortDay(row.signalDate)}, ${decisionLabel(row.decisionStatus)}${repeat})`;
   if (row.shadowStatus === null || row.shadowStatus === "waiting_entry") {
     return `${head} → giriş bekleniyor`;
   }
@@ -218,13 +244,63 @@ export function missedLine(row: MissedRow): string {
   return `${head} → alsaydın şu an ${amount} ${mark}${distance}`;
 }
 
-export function missedText(rows: MissedRow[], totalCount: number, totalPnl: string | null): string {
-  if (totalCount === 0) return "Kaçırılan sinyal yok.";
-  const lines = [`👻 Kaçırdıklarım (${COMMISSION_NOTE})`, ...rows.map(missedLine)];
-  if (totalCount > rows.length) lines.push(`Son ${rows.length} tanesi gösteriliyor.`);
-  lines.push(`Toplam: ${totalPnl === null ? "fiyat yok" : formatSignedMoney(totalPnl)}`);
+function pnlText(value: string | null): string {
+  return value === null ? "fiyat yok" : formatSignedMoney(value);
+}
+
+/** Tam TL'ye yuvarlanmış tutar ("27.813 TL"); hesap kuruşuyla SQL'de kalır. */
+export function formatWholeMoney(value: string): string {
+  return formatMoney(String(Math.round(Number(value))));
+}
+
+export function missedSummaryLines(summary: MissedSummary, shown: number): string[] {
+  const scope = summary.totalCount > shown
+    ? `Toplam, ${summary.totalCount} öneri (son ${shown} tanesi listede):`
+    : `Toplam, ${summary.totalCount} öneri:`;
+  const lines = ["", scope];
+  if (summary.closedCount > 0) {
+    lines.push(`• Biten ${summary.closedCount}: ${pnlText(summary.closedPnl)}`);
+  }
+  if (summary.openCount > 0) {
+    const unpriced = summary.openUnpriced > 0 ? ` (${summary.openUnpriced} tanesinde fiyat yok)` : "";
+    lines.push(`• Süren ${summary.openCount}: ${pnlText(summary.openPnl)}${unpriced}`);
+  }
+  if (summary.waitingCount > 0) {
+    lines.push(`• Girişi bekleyen ${summary.waitingCount}: toplama girmez`);
+  }
+  if (summary.closedCount + summary.openCount > 0) {
+    const unique = summary.repeatCount > 0
+      ? ` · tekrarsız: ${pnlText(summary.uniquePnl)} (${summary.repeatCount} tekrar)`
+      : "";
+    lines.push(`• Hepsi: ${pnlText(summary.totalPnl)}${unique}`);
+  }
+  if (summary.hiddenCount > 0) {
+    lines.push(`• Listede olmayan ${summary.hiddenCount} öneri: ${pnlText(summary.hiddenPnl)}`);
+  }
+  if (summary.entryCount > 0 && summary.entryCost !== null) {
+    lines.push(
+      `Hepsini almak ${formatWholeMoney(summary.entryCost)} isterdi (${summary.entryCount} giriş × lot, `
+        + `${COMMISSION_NOTE}); tek bütçeyle yapılamayabilir.`,
+    );
+  }
   lines.push("Giriş sinyalden sonraki mumun açılışı; stop kuralı uygulanır.");
-  return lines.join("\n");
+  return lines;
+}
+
+export function missedText(rows: MissedRow[], summary: MissedSummary): string {
+  if (summary.totalCount === 0) return "Kaçırılan sinyal yok.";
+  const head = `👻 Kaçırdıklarım (${COMMISSION_NOTE})`;
+  const tail = missedSummaryLines(summary, rows.length);
+  const body = rows.map(missedLine);
+  let text = [head, ...body, ...tail].join("\n");
+  // Telegram sınırı: özet korunur, liste satırları sondan atılır.
+  let dropped = 0;
+  while (text.length > TELEGRAM_TEXT_LIMIT && body.length > 0) {
+    body.pop();
+    dropped += 1;
+    text = [head, ...body, `… ${dropped} satır kısaltıldı`, ...tail].join("\n");
+  }
+  return text;
 }
 
 export function detailKeyboard(rows: MissedRow[]) {
