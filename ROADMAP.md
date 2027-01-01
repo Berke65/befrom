@@ -3,7 +3,7 @@
 Kişisel, orta vadeli (1-4 hafta) yatırım fırsatı tarayıcısı. İlk 4-8 hafta
 gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 
-## Şu an neredeyiz (30.12.2026)
+## Şu an neredeyiz (01.01.2027)
 
 | Bölüm | Durum |
 |---|---|
@@ -13,7 +13,7 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 | F3-f: gerçek veriyle tek koşu | bitti (26.12): hisse kararsız, kripto kararsız |
 | Savepoint dilimi (bilinen 1 ve 7: tek veritabanı hatası taramayı düşürmesin) | main'de (a78db0a) |
 | Bölünme dilimi (düzeltilmemiş bölünmelerin canlı taramaya etkisi) | main'de (c16deff) |
-| Kural geliştirme (v2) | ön kayıt onaylandı (30dd40d); D1 kurallar ✅ (6be2ace), D2 motor ve ölçüm ✅ (e8e31c0), D3 bootstrap, hüküm, rapor ✅ onaylandı (30.12.2026, 5af49da), D4 kilit, koşu komutu, workflow ✅ (30.12.2026, 686aafe, CI düzeltmesi 1448949; onay bekliyor), D4b sağlamlaştırma ✅ (30.12.2026, 4f371d0; okuma kararlarının altısı onaylandı), D4c kayıttan önce düşen koşunun düzeltmesi ✅ (30.12.2026, bu commit; onay bekliyor); sırada D5 (main ve PROVA, v2 dondurma); test/v2-plan, main'e alınmadı; gerçek koşu en geç 28.02.2027 |
+| Kural geliştirme (v2) | ön kayıt onaylandı (30dd40d); D1 kurallar ✅ (6be2ace), D2 motor ve ölçüm ✅ (e8e31c0), D3 bootstrap, hüküm, rapor ✅ onaylandı (30.12.2026, 5af49da), D4 kilit, koşu komutu, workflow ✅ onaylandı (30.12.2026, 686aafe, CI düzeltmesi 1448949), D4b sağlamlaştırma ✅ (30.12.2026, 4f371d0; okuma kararlarının altısı onaylandı), D4c kayıttan önce düşen koşunun düzeltmesi ✅ onaylandı (30.12.2026, cf4bbcd); test/v2-plan main'e alındı (cf4bbcd; Test #92 ve Worker #34 yeşil); D5 sürüyor: adım 1 ve 2 bitti, adım 3 küçük prova koştu ve raporu okundu (koşu 53172370858), adım 4 tam prova sürüyor; gerçek koşu en geç 28.02.2027 |
 | Faz 3'ün geri kalanı (kural ağırlıkları, öğrenme), Faz 4 (panel) | bekliyor |
 
 **F3-f sonucu:** hisse kararsız, kripto kararsız (gümüşe hüküm verilmez).
@@ -23,18 +23,19 @@ kaydı" ve backtest/results/51935948748/report.md.
 
 **Sıradaki adımlar:**
 1. ✅ Bölünme dilimi main'de (c16deff).
-2. Kural geliştirme (v2): D0a ✅ ve D0 ✅ (29.12.2026, 68b213e; test/v2-plan, main'e
-   alınmadı). Ön kayıt onaylandı, tanımlar dondu (29.12.2026; iki düzeltme: §14 deneme
+2. Kural geliştirme (v2): D0a ✅ ve D0 ✅ (29.12.2026, 68b213e). Ön kayıt onaylandı, tanımlar dondu (29.12.2026; iki düzeltme: §14 deneme
    kaydı hükümden sonra, §7 sırada kırılma payı ≤ %5; 30dd40d). D1 kurallar ✅ (6be2ace),
    D2 motor ve ölçüm ✅ (e8e31c0), D3 bootstrap, hüküm, rapor ✅ onaylandı (30.12.2026,
    5af49da; yalnız sentetik veri), D4 kilit, koşu komutu, workflow ✅ (30.12.2026, 686aafe, CI düzeltmesi
-   1448949; yalnız sentetik veri, workflow koşturulmadı), D4b sağlamlaştırma ✅ (30.12.2026, 4f371d0;
+   1448949; yalnız sentetik veri; onaylandı), D4b sağlamlaştırma ✅ (30.12.2026, 4f371d0;
    paket sürümleri sabit, gerçek yolun başarılı hali, gerçek git ile kod dondurma, düzensiz veri; okuma
-   kararlarının altısı onaylandı), D4c ✅ (30.12.2026, bu commit; deneme kaydından önce düşen gerçek
-   koşunun fixes.json ile düzeltilmesi, C kararı; yeni dondurma yolu yok).
-   Sırada D5 (main ve PROVA, v2 dondurma; elle
-   yapılacaklar "Kural geliştirme (v2)" bölümünde, D5 ve D6 sırası), ayrı talimatla. Sonra geç
-   giriş ve "Kullanıcı notları (30.12.2026), v2'den SONRA".
+   kararlarının altısı onaylandı), D4c ✅ onaylandı (30.12.2026, cf4bbcd; deneme kaydından önce düşen
+   gerçek koşunun fixes.json ile düzeltilmesi, C kararı; yeni dondurma yolu yok).
+   test/v2-plan main'e alındı (cf4bbcd; Test #92 ve Worker #34 yeşil).
+   D5 sürüyor (elle yapılacaklar "Kural geliştirme (v2)" bölümünde, D5 ve D6 sırası): adım 1 ve 2
+   bitti; adım 3 küçük prova koştu, raporu okundu (koşu 53172370858); adım 4 tam prova sürüyor.
+   Sonra D5'in kalan adımları (5-8) ve D6, ayrı talimatla. Sonra geç giriş ve "Kullanıcı notları
+   (30.12.2026), v2'den SONRA".
 
 **Bölünme dilimi (29.12.2026, main'de, c16deff):** hissede |kapanış değişimi|
 %20'yi aşan en yeni kırılma, kırılma mumu dahil son 252 mumun içindeyken varlık
@@ -50,8 +51,8 @@ dilimi"). Eşik %20 kesin (Neon sorguları, 29.12.2026).
    düzeltmesiyle birlikte; Temel kurallar, "Gerçek para öncesi zorunlu").
 4. docs/RESTORE.md'nin elle denenmesi ve Neon tablolarının gözle kontrolü.
 
-**Canlı ölçüm:** 6 sinyal, 0 resmi sonuç; ilk resmi sonuç ~31.12.2026; hedef en
-az 50 resmi sonuç.
+**Canlı ölçüm (01.01.2027):** 11 sinyal, 1 resmi sonuç (AHGAZ; rakamı teyit bekliyor);
+hedef en az 50 resmi sonuç.
 
 ## Temel kurallar
 - **Gerçek para kuralı:** Komisyon dahil hesapta hem rastgele portföyü hem
@@ -1097,7 +1098,7 @@ az 50 resmi sonuç.
         7) Ölçülebilir 0 iken kırılma payı tanımsız, "aşmıyor" sayılır (n = 0 olduğundan hüküm
            zaten KARARSIZ (veri)).
         8) SINANMADI adayın sayıları ve şart tabloları yine hesaplanır, "keşif" diye yazılır.
-- [x] D4 kilit, koşu komutu, workflow ✅ (30.12.2026, 686aafe, CI düzeltmesi 1448949; onay bekliyor; test/v2-plan, main'e
+- [x] D4 kilit, koşu komutu, workflow ✅ (30.12.2026, 686aafe, CI düzeltmesi 1448949; onaylandı; test/v2-plan, main'e
       alınmadı; yalnız sentetik veri, gerçek paket indirilmedi ve açılmadı, getiri hesaplanmadı,
       workflow koşturulmadı; backtest/v2/frozen.json oluşturulmadı, D5'in işi).
       * src/backtest/v2/lock_v2.py: dondurma kaydı (kayit: v1 backtest/frozen.json'dan 115 dosya
@@ -1156,7 +1157,7 @@ az 50 resmi sonuç.
         modül boyunca GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT, GITHUB_SHA, GITHUB_STEP_SUMMARY'yi boşaltır;
         run_id uyuşmazlığı için ayrı test eklendi. Öteki v2 testleri (lock testleri ortamı kendisi
         veriyor) GITHUB_* doluyken de yeşil. Ders: v2 testleri GITHUB_* doluyken de koşturulur.
-      * D4 okuma kararları (belge yazmadığı ya da prompt'la ayrıştığı için seçildi; onay bekliyor):
+      * D4 okuma kararları (belge yazmadığı ya da prompt'la ayrıştığı için seçildi; D4 ile onaylandı):
         1) Son tarih Türkiye günüyle; hesap yapan her deneme (guard ve hukum) için; rapor ve RAPOR
            için değil. 28.02.2027 dahil, 01.03.2027 00:00 TR'den sonra RET ("DUR, karar kullanıcıda").
         2) RAPOR kipi de workflow'a eklendi (prompt yalnız PROVA ve GERÇEK diyordu; belge §14 rapor
@@ -1215,7 +1216,7 @@ az 50 resmi sonuç.
         5) Teknik hatalı denemeleri docs/BACKTEST_V2.md'ye topluca yaz (tarih, koşu, deneme, commit,
            hata).
 
-- [x] D4b sağlamlaştırma ✅ (30.12.2026, bu commit; onay bekliyor; test/v2-plan, main'e alınmadı; yalnız
+- [x] D4b sağlamlaştırma ✅ (30.12.2026, 4f371d0; okuma kararlarının altısı onaylandı; test/v2-plan, main'e alınmadı; yalnız
       sentetik veri, gerçek paket indirilmedi ve açılmadı, getiri hesaplanmadı, workflow koşturulmadı;
       backtest/v2/frozen.json oluşturulmadı). v1 parmak izi 2dabd5cc… ve v2 parmak izi 9873fb48… değişmedi.
       * Sürüm sabitleme: kökte requirements-backtest-v2.txt (pip kısıt dosyası): numpy 2.2.6, pandas 2.3.3,
@@ -1284,7 +1285,7 @@ az 50 resmi sonuç.
         runner'ın gerçek kurulumla (kısıt dosyası) parmak izi ve yerel kayit parmak izi eşitliği; gerçek
         veride motor (yalnız sentetikte sınandı); hüküm ve rapor artifact'larının indirilip birleşmesi.
 
-- [x] D4c kayıttan önce düşen gerçek koşunun düzeltmesi ✅ (30.12.2026, bu commit; onay bekliyor;
+- [x] D4c kayıttan önce düşen gerçek koşunun düzeltmesi ✅ (30.12.2026, cf4bbcd; onaylandı;
       test/v2-plan, main'e alınmadı; yalnız sentetik veri ve sahte GitHub yanıtı; gerçek paket indirilmedi
       ve açılmadı, getiri hesaplanmadı, workflow koşturulmadı, frozen.json oluşturulmadı). v1 parmak izi
       2dabd5cc… ve v2 parmak izi 9873fb48… değişmedi.
@@ -1353,8 +1354,27 @@ Bu notlar v2 bitmeden ele alınmaz; v2'ye eklenmez.
    (src/portfolio/budget.py, src/jobs/selection.py); aynı varlıkta toplam yaklaşık %45'e çıkabilir.
    "Mevcut pozisyon + yeni öneri ≤ %25" testi de yok. Düzeltme ve test gerçek paradan önce.
 6. **Çakışan öneriler:** aynı hissenin çakışan önerileri karnede ve Kaçırdıklarım'da çift ağırlıkla
-   sayılıyor, uyarı yok.
+   sayılıyor, uyarı yok. Ek (01.01.2027): tekrar öneriler listede işaretlensin; toplam bir de
+   tekrarsız (her hissenin yalnız ilk önerisiyle) verilsin.
 7. **"Süresi doldu" yazısı:** takibin bittiği sanılıyor, oysa dolan karar süresi. Daha açık yazılsın.
+
+Ek notlar (01.01.2027):
+
+8. **Kaçırdıklarım "Toplam" satırı:** liste son 10 öneriyi gösteriyor, toplam ise hepsini sayıyor
+   (01.01.2027: görünenlerin toplamı +245,82 TL, yazan +621,29 TL; fark büyük olasılıkla #1 AHGAZ).
+   Toplam kaç öneriyi kapsadığını yazsın; biten ve süren öneriler ayrı gösterilsin.
+9. **Toplam bütçeyle yapılamaz:** aynı toplam 13.000 TL bütçeyle elde edilemezdi; girişi olan 9 öneri
+   yaklaşık 27.800 TL ister. Satırda gereken para ve "bu toplam bütçeyi aşar" uyarısı yazılsın.
+10. **Tatil günü taraması:** canlı tarama tatil günlerinde de koşuyor (01.01.2027 18:31'de görüldü);
+    geriye dönük test tatilde taramıyor. Tekrar kuralı yüzünden (not 1) ek sinyal çıkabilir; canlı
+    ile test arasında fark yaratır. İncelenecek.
+11. **healthchecks ping adresleri açığa çıktı:** adresler bir sohbette göründü. 5 check'in ping
+    adresi yenilenecek ve HC_PING_* secret'ları (BACKUP, BIST, CRYPTO, EVALUATE, REPORT) birlikte
+    değiştirilecek.
+12. **Kripto ayrıştırıcısı NaN fiyatı süzmüyor:** src/data/crypto.py:58-59. Hisse ayrıştırıcısı
+    (src/data/stocks.py) NaN/sonsuz fiyatlı satırı atıyor, kripto atmıyor.
+13. **ruff:** `ruff check .` alembic altında 18 eski hata veriyor (`ruff check src tests` temiz).
+14. **Fikir: karnede geçmiş testi satırı** (geriye dönük testin sonucu karnede bir satır olarak).
 
 ## Faz 4: Panel
 - [ ] Telegram Mini App (Cloudflare, ücretsiz), Streamlit yerine
