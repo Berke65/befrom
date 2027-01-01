@@ -13,7 +13,7 @@ gerçek para yok, sadece izleme. Mesajlar yatırım tavsiyesi değildir.
 | F3-f: gerçek veriyle tek koşu | bitti (26.12): hisse kararsız, kripto kararsız |
 | Savepoint dilimi (bilinen 1 ve 7: tek veritabanı hatası taramayı düşürmesin) | main'de (a78db0a) |
 | Bölünme dilimi (düzeltilmemiş bölünmelerin canlı taramaya etkisi) | main'de (c16deff) |
-| Kural geliştirme (v2) | ön kayıt onaylandı (30dd40d); D1 kurallar ✅ (6be2ace), D2 motor ve ölçüm ✅ (e8e31c0), D3 bootstrap, hüküm, rapor ✅ onaylandı (30.12.2026, 5af49da), D4 kilit, koşu komutu, workflow ✅ onaylandı (30.12.2026, 686aafe, CI düzeltmesi 1448949), D4b sağlamlaştırma ✅ (30.12.2026, 4f371d0; okuma kararlarının altısı onaylandı), D4c kayıttan önce düşen koşunun düzeltmesi ✅ onaylandı (30.12.2026, cf4bbcd); test/v2-plan main'e alındı (cf4bbcd; Test #92 ve Worker #34 yeşil); D5 sürüyor: adım 1 ve 2 bitti, adım 3 küçük prova koştu ve raporu okundu (koşu 53172370858), adım 4 tam prova sürüyor; gerçek koşu en geç 28.02.2027 |
+| Kural geliştirme (v2) | ön kayıt onaylandı (30dd40d); D1 kurallar ✅ (6be2ace), D2 motor ve ölçüm ✅ (e8e31c0), D3 bootstrap, hüküm, rapor ✅ onaylandı (30.12.2026, 5af49da), D4 kilit, koşu komutu, workflow ✅ onaylandı (30.12.2026, 686aafe, CI düzeltmesi 1448949), D4b sağlamlaştırma ✅ (30.12.2026, 4f371d0; okuma kararlarının altısı onaylandı), D4c kayıttan önce düşen koşunun düzeltmesi ✅ onaylandı (30.12.2026, cf4bbcd); test/v2-plan main'e alındı (cf4bbcd; Test #92 ve Worker #34 yeşil); D5 sürüyor: adım 1 ve 2 bitti, adım 3 küçük prova koştu ve raporu okundu (koşu 53172370858), adım 4 tam prova bitti (koşu 53173568914, hukum 19 dk 49 sn, parmak izi 9873fb48… aynı), adım 5 paketler birebir aynı (Python 3.12.16), adım 6 backtest-frozen duruyor (01.01.2027); v2 zincir testi eklendi (test/v2-zincir); gerçek koşu en geç 28.02.2027 |
 | Faz 3'ün geri kalanı (kural ağırlıkları, öğrenme), Faz 4 (panel) | bekliyor |
 
 **F3-f sonucu:** hisse kararsız, kripto kararsız (gümüşe hüküm verilmez).
@@ -33,8 +33,11 @@ kaydı" ve backtest/results/51935948748/report.md.
    gerçek koşunun fixes.json ile düzeltilmesi, C kararı; yeni dondurma yolu yok).
    test/v2-plan main'e alındı (cf4bbcd; Test #92 ve Worker #34 yeşil).
    D5 sürüyor (elle yapılacaklar "Kural geliştirme (v2)" bölümünde, D5 ve D6 sırası): adım 1 ve 2
-   bitti; adım 3 küçük prova koştu, raporu okundu (koşu 53172370858); adım 4 tam prova sürüyor.
-   Sonra D5'in kalan adımları (5-8) ve D6, ayrı talimatla. Sonra geç giriş ve "Kullanıcı notları
+   bitti; adım 3 küçük prova koştu, raporu okundu (koşu 53172370858); adım 4 tam prova bitti
+   (koşu 53173568914, hukum 19 dk 49 sn, parmak izi 9873fb48… aynı); adım 5 paketler birebir aynı,
+   Python 3.12.16; adım 6 backtest-frozen duruyor (01.01.2027). v2 zincir testi eklendi
+   (test/v2-zincir; ayrıntı "Kural geliştirme (v2)" bölümünde, D5 durumu).
+   Sonra D5'in kalan adımları (7-8) ve D6, ayrı talimatla. Sonra geç giriş ve "Kullanıcı notları
    (30.12.2026), v2'den SONRA".
 
 **Bölünme dilimi (29.12.2026, main'de, c16deff):** hissede |kapanış değişimi|
@@ -1194,6 +1197,41 @@ hedef en az 50 resmi sonuç.
         8) Yalnız backtest/v2/frozen.json'ı commit et (bu dondurma commit'idir; başka dosya içerirse ya da
            birleştirme commit'iyse kilit RET verir), main'e push. Bundan
            sonra koşuya kadar main'e başka push yok.
+      * D5 durumu (01.01.2027): adım 1-2 bitti; adım 3 küçük prova (koşu 53172370858, raporu okundu);
+        adım 4 tam prova bitti (koşu 53173568914, hukum 19 dk 49 sn, sınır 180 dk; runner parmak izi
+        9873fb48… aynı); adım 5 run_manifest.json "packages" requirements-backtest-v2.txt ile
+        birebir aynı, Python 3.12.16 (v1 gerçek koşusuyla aynı); adım 6 v1 paketi backtest-frozen
+        (51931110484) duruyor. Sıradaki adım 7-8, ayrı talimatla.
+      * v2 zincir testi (test/v2-zincir, tests/test_v2_chain.py; yalnız tests/** ve ROADMAP.md değişti,
+        yalnız sentetik veri; gerçek paket açılmadı, frozen.json oluşturulmadı). Neden: motor
+        (test_v2_engine), hüküm (test_v2_verdict) ve rapor (test_v2_report_e2e) ayrı ayrı sınanıyordu;
+        bir halkadaki kayma (CSV'de sütunun yanlış varyanta yazılması, hükmün B1'i ana yerine okuması,
+        raporun kırılma sayısını yanlış yazması, rastgelede kırılma dışlamasının kapanması) öbür
+        halkaların kendi testlerinde görünmeyebilirdi. Tek senaryo (test_v2_engine.synth_case piyasası,
+        altı birim, kucuk boyut: 20 tekrar, 500 bootstrap) gerçek komutların yolundan geçer: run.run_units
+        (paket okuma yerine sentetik piyasa; motor ve write_result aynı) → diske yazılan signals.csv →
+        run.verdict_text (read_units + compute) → verdict.json → run.write_report (CSV'den yeniden hesap,
+        bayt eşitliği) → report.md. Beklenenler motordan kopyalanmadı: tests/v2_reference.py'deki yavaş
+        hesaptan ve elle; rapor sayıları K1 bölümünün ilgili satırında (sayım satırı, duyarlılık tablosunun
+        kendi satırı) arandı. K1_hukum gerçek sayıları:
+        a) kırılma 16 / ölçülebilir 65 (pay %24,6; ölçülemeyen 0, resmi sonuç 49): motorda, signals.csv'de
+           ve manifest.json'da, hükümde (bellek ve verdict.json) ve raporda aynı.
+        b) D3 dahil 42 (ana 49), rastgele farkı nokta tahmini −0,903 (ana +0,605); rapor satırı
+           "| D3 … | 42 | -0,903 |".
+        c) B1 dahil 65 (ana 49), rastgele farkı +1,343; rapor satırı "| B1 … | 65 | +1,343 |".
+        d) rastgele seçimde kırılmayla çıkan pozisyon: 39 resmi sonuçta ana ile B1 rastgele ortalaması
+           farklı (ör. 11.03.2024 S02.IS: ana 5,00604575, B1 9,764995; farklar 9,42745425 ve 4,668505);
+           signals.csv'deki ortalama ve farklar referansla aynı, o günlerin randoms.csv'sinde %20'yi aşan
+           seçilmiş pozisyon var.
+        3) kırılma payı %5'i aştığı için K1 KARARSIZ (veri); gerekçede "kırılma payı %5'i aşıyor (16/65)"
+           hükümde, verdict.json'da ve raporda.
+      * Zincir testi bozma denemesi (geçici, geri alındı; src temiz): 4/4 yakalandı. CSV'de D3 ile ana
+        sütunu karıştırıldı (3 test düştü), hükümde B1 ana yerine okundu (1), raporda kırılma sayısı 0
+        yazıldı (1), rastgelede kırılma dışlaması kapatıldı (3).
+      * Zincir testi sonrası v2 testleri (tests/test_v2_*.py, test_workflow_backtest_v2.py): 530 geçti hem
+        GITHUB_* boşken hem doluyken (GITHUB_ACTIONS boş, -p no:time_machine). Yeni testler 5, süre ~3,8 sn (kurulum 2,5 sn). ruff check
+        src tests temiz. v1 parmak izi 2dabd5cc… ve v2 parmak izi 9873fb48… değişmedi. Hata bulunmadı;
+        v2 kodu değişmedi.
       * D6 elle yapılacaklar (sırayla, en geç 28.02.2027):
         1) Actions → "Kural geliştirme (v2) - koşu" → Run workflow: tur gercek, onay tam olarak
            GERCEK V2 KOSU 51931110484 (başında ve sonunda boşluk yok).
