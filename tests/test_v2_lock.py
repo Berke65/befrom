@@ -283,6 +283,18 @@ def test_lock_file_means_verdict_produced(world, capsys):
     assert "LOCK.json var: hüküm zaten üretildi" in reasons(capsys)
 
 
+@pytest.mark.parametrize("job_name", ["guard", "hukum", "rapor"])
+def test_the_committed_lock_of_run_53189032663_refuses_a_new_real_run(world, capsys, job_name):
+    """D6: depodaki gerçek backtest/v2/LOCK.json (koşu 53189032663) varken, başka her şey yolunda
+    olsa da yeni gerçek koşunun hesap yapan işleri ve rapor işi RET alır."""
+    committed = ROOT / L.LOCK_FILE
+    lock = json.loads(committed.read_text(encoding="utf-8"))
+    assert lock["run_id"] == 53189032663 and lock["results_path"] == "backtest/v2/results/53189032663/"
+    shutil.copy(committed, Path(L.LOCK_FILE))
+    assert start(world, job_name) == 1
+    assert "LOCK.json var: hüküm zaten üretildi" in reasons(capsys)
+
+
 @pytest.mark.parametrize("artifacts", [
     [Artifact(3, "backtest-v2-hukum-a1", False)],
     [Artifact(3, "backtest-v2-hukum-a1", True)],  # süresi dolmuş olsa da
