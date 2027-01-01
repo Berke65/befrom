@@ -1,0 +1,1300 @@
+{
+  "bootstrap_draws": 10000,
+  "boyut": "tam",
+  "candidates": {
+    "K1": {
+      "best_years": [
+        2023
+      ],
+      "checks": {
+        "gecti": {
+          "1 rastgele aralığının alt ucu > 0": false,
+          "2 mevduat aralığının alt ucu > 0": false,
+          "3 sayılan yılların en az %60'ında yıllık rastgele farkı > 0": true,
+          "4 en iyi yıl çıkarılınca kalan rastgele farkı > 0": true,
+          "5 tekrar döneminde (2012-2020) rastgele farkı nokta tahmini > 0": true,
+          "6 D1: rastgele ve mevduat alt ucu > 0": false,
+          "6 D2: rastgele ve mevduat alt ucu > 0": false,
+          "6 D3: rastgele ve mevduat alt ucu > 0": false
+        },
+        "izleme": {
+          "1 rastgele aralığının alt ucu > 0": false,
+          "3 sayılan yılların en az %60'ında yıllık rastgele farkı > 0": true,
+          "4 en iyi yıl çıkarılınca kalan rastgele farkı > 0": true,
+          "5 tekrar döneminde (2012-2020) rastgele farkı nokta tahmini > 0": true,
+          "D1: rastgele alt ucu > 0 ve mevduat nokta tahmini > 0": false,
+          "D2: rastgele alt ucu > 0 ve mevduat nokta tahmini > 0": false,
+          "D3: rastgele alt ucu > 0 ve mevduat nokta tahmini > 0": false,
+          "mevduat farkı nokta tahmini > 0": true
+        },
+        "kaldi": {
+          "mevduat aralığının üst ucu < 0": false,
+          "rastgele aralığının üst ucu < +0,5": false
+        }
+      },
+      "counts": {
+        "dusen": 14,
+        "kirilma": 6,
+        "kirilma_payi": "0.003968",
+        "kirilma_payi_asar": false,
+        "olculebilir": 1512,
+        "olculemez": 0,
+        "secim": 1526,
+        "sinyal": 1512,
+        "sonuc": 1506
+      },
+      "n": 1506,
+      "n_m": 1506,
+      "reasons": [
+        "sağlanmadı: 1 rastgele aralığının alt ucu > 0",
+        "sağlanmadı: D1: rastgele alt ucu > 0 ve mevduat nokta tahmini > 0",
+        "sağlanmadı: D2: rastgele alt ucu > 0 ve mevduat nokta tahmini > 0",
+        "sağlanmadı: D3: rastgele alt ucu > 0 ve mevduat nokta tahmini > 0",
+        "GEÇTİ için eksik: 2 mevduat aralığının alt ucu > 0",
+        "GEÇTİ için eksik: 6 D1: rastgele ve mevduat alt ucu > 0",
+        "GEÇTİ için eksik: 6 D2: rastgele ve mevduat alt ucu > 0",
+        "GEÇTİ için eksik: 6 D3: rastgele ve mevduat alt ucu > 0"
+      ],
+      "repeat": {
+        "counts": {
+          "dusen": 0,
+          "kirilma": 6,
+          "kirilma_payi": "0.002553",
+          "kirilma_payi_asar": false,
+          "olculebilir": 2350,
+          "olculemez": 0,
+          "secim": 2350,
+          "sinyal": 2350,
+          "sonuc": 2344
+        },
+        "random": {
+          "chosen": "ceyrek",
+          "clusters": [
+            {
+              "cluster": "hafta",
+              "groups": 470,
+              "high": "1.260336",
+              "low": "0.299543"
+            },
+            {
+              "cluster": "ay",
+              "groups": 108,
+              "high": "1.503699",
+              "low": "0.055006"
+            },
+            {
+              "cluster": "ceyrek",
+              "groups": 36,
+              "high": "1.513865",
+              "low": "0.024934"
+            }
+          ],
+          "high": "1.513865",
+          "low": "0.024934",
+          "mean": "0.764059",
+          "n": 2344
+        }
+      },
+      "tested": true,
+      "variants": {
+        "B1": {
+          "deposit": {
+            "chosen": "ceyrek",
+            "clusters": [
+              {
+                "cluster": "hafta",
+                "groups": 306,
+                "high": "2.694868",
+                "low": "-0.533476"
+              },
+              {
+                "cluster": "ay",
+                "groups": 71,
+                "high": "4.146687",
+                "low": "-1.867188"
+              },
+              {
+                "cluster": "ceyrek",
+                "groups": 24,
+                "high": "4.775859",
+                "low": "-2.334624"
+              }
+            ],
+            "high": "4.775859",
+            "low": "-2.334624",
+            "mean": "1.060933",
+            "n": 1512
+          },
+          "included": 1512,
+          "random": {
+            "chosen": "ceyrek",
+            "clusters": [
+              {
+                "cluster": "hafta",
+                "groups": 306,
+                "high": "1.291377",
+                "low": "-0.423123"
+              },
+              {
+                "cluster": "ay",
+                "groups": 71,
+                "high": "1.852582",
+                "low": "-0.907879"
+              },
+              {
+                "cluster": "ceyrek",
+                "groups": 24,
+                "high": "1.813166",
+                "low": "-1.015224"
+              }
+            ],
+            "high": "1.813166",
+            "low": "-1.015224",
+            "mean": "0.423997",
+            "n": 1512
+          }
+        },
+        "D1": {
+          "deposit": {
+            "chosen": "ceyrek",
+            "clusters": [
+              {
+                "cluster": "hafta",
+                "groups": 306,
+                "high": "2.317445",
+                "low": "-0.757789"
+              },
+              {
+                "cluster": "ay",
+                "groups": 71,
+                "high": "3.658676",
+                "low": "-2.047094"
+              },
+              {
+                "cluster": "ceyrek",
+                "groups": 24,
+                "high": "4.249991",
+                "low": "-2.511740"
+              }
+            ],
+            "high": "4.249991",
+            "low": "-2.511740",
+            "mean": "0.747551",
+            "n": 1506
+          },
+          "included": 1506,
+          "random": {
+            "chosen": "ceyrek",
+            "clusters": [
+              {
+                "cluster": "hafta",
+                "groups": 306,
+                "high": "1.178609",
+                "low": "-0.438408"
+              },
+              {
+                "cluster": "ay",
+                "groups": 71,
+                "high": "1.696069",
+                "low": "-0.883570"
+              },
+              {
+                "cluster": "ceyrek",
+                "groups": 24,
+                "high": "1.690739",
+                "low": "-1.016735"
+              }
+            ],
+            "high": "1.690739",
+            "low": "-1.016735",
+            "mean": "0.369379",
+            "n": 1506
+          }
+        },
+        "D2": {
+          "deposit": {
+            "chosen": "ceyrek",
+            "clusters": [
+              {
+                "cluster": "hafta",
+                "groups": 306,
+                "high": "2.055311",
+                "low": "-1.011153"
+              },
+              {
+                "cluster": "ay",
+                "groups": 71,
+                "high": "3.385014",
+                "low": "-2.294309"
+              },
+              {
+                "cluster": "ceyrek",
+                "groups": 24,
+                "high": "3.989045",
+                "low": "-2.748549"
+              }
+            ],
+            "high": "3.989045",
+            "low": "-2.748549",
+            "mean": "0.488651",
+            "n": 1506
+          },
+          "included": 1506,
+          "random": {
+            "chosen": "ceyrek",
+            "clusters": [
+              {
+                "cluster": "hafta",
+                "groups": 306,
+                "high": "1.172732",
+                "low": "-0.436219"
+              },
+              {
+                "cluster": "ay",
+                "groups": 71,
+                "high": "1.687612",
+                "low": "-0.879161"
+              },
+              {
+                "cluster": "ceyrek",
+                "groups": 24,
+                "high": "1.682309",
+                "low": "-1.011662"
+              }
+            ],
+            "high": "1.682309",
+            "low": "-1.011662",
+            "mean": "0.367539",
+            "n": 1506
+          }
+        },
+        "D3": {
+          "deposit": {
+            "chosen": "ceyrek",
+            "clusters": [
+              {
+                "cluster": "hafta",
+                "groups": 306,
+                "high": "2.562639",
+                "low": "-0.526612"
+              },
+              {
+                "cluster": "ay",
+                "groups": 71,
+                "high": "3.904583",
+                "low": "-1.818497"
+              },
+              {
+                "cluster": "ceyrek",
+                "groups": 24,
+                "high": "4.517076",
+                "low": "-2.271554"
+              }
+            ],
+            "high": "4.517076",
+            "low": "-2.271554",
+            "mean": "0.987749",
+            "n": 1503
+          },
+          "included": 1503,
+          "random": {
+            "chosen": "ceyrek",
+            "clusters": [
+              {
+                "cluster": "hafta",
+                "groups": 306,
+                "high": "1.202511",
+                "low": "-0.410462"
+              },
+              {
+                "cluster": "ay",
+                "groups": 71,
+                "high": "1.711671",
+                "low": "-0.848212"
+              },
+              {
+                "cluster": "ceyrek",
+                "groups": 24,
+                "high": "1.703361",
+                "low": "-0.968198"
+              }
+            ],
+            "high": "1.703361",
+            "low": "-0.968198",
+            "mean": "0.393502",
+            "n": 1503
+          }
+        },
+        "ana": {
+          "deposit": {
+            "chosen": "ceyrek",
+            "clusters": [
+              {
+                "cluster": "hafta",
+                "groups": 306,
+                "high": "2.573914",
+                "low": "-0.507947"
+              },
+              {
+                "cluster": "ay",
+                "groups": 71,
+                "high": "3.910233",
+                "low": "-1.797509"
+              },
+              {
+                "cluster": "ceyrek",
+                "groups": 24,
+                "high": "4.517076",
+                "low": "-2.253610"
+              }
+            ],
+            "high": "4.517076",
+            "low": "-2.253610",
+            "mean": "0.999287",
+            "n": 1506
+          },
+          "included": 1506,
+          "random": {
+            "chosen": "ceyrek",
+            "clusters": [
+              {
+                "cluster": "hafta",
+                "groups": 306,
+                "high": "1.178609",
+                "low": "-0.438408"
+              },
+              {
+                "cluster": "ay",
+                "groups": 71,
+                "high": "1.696069",
+                "low": "-0.883570"
+              },
+              {
+                "cluster": "ceyrek",
+                "groups": 24,
+                "high": "1.690739",
+                "low": "-1.016735"
+              }
+            ],
+            "high": "1.690739",
+            "low": "-1.016735",
+            "mean": "0.369379",
+            "n": 1506
+          }
+        }
+      },
+      "verdict": "KARARSIZ",
+      "without_best": [
+        {
+          "random_mean": "0.050627",
+          "year": 2023
+        }
+      ],
+      "years": [
+        {
+          "counted": true,
+          "positive": false,
+          "random_mean": "-0.330021",
+          "random_n": 258,
+          "results": 258,
+          "year": 2021
+        },
+        {
+          "counted": true,
+          "positive": true,
+          "random_mean": "0.048969",
+          "random_n": 257,
+          "results": 257,
+          "year": 2022
+        },
+        {
+          "counted": true,
+          "positive": true,
+          "random_mean": "1.963138",
+          "random_n": 251,
+          "results": 251,
+          "year": 2023
+        },
+        {
+          "counted": true,
+          "positive": false,
+          "random_mean": "-0.522146",
+          "random_n": 253,
+          "results": 253,
+          "year": 2024
+        },
+        {
+          "counted": true,
+          "positive": true,
+          "random_mean": "0.877841",
+          "random_n": 260,
+          "results": 260,
+          "year": 2025
+        },
+        {
+          "counted": true,
+          "positive": true,
+          "random_mean": "0.176045",
+          "random_n": 227,
+          "results": 227,
+          "year": 2026
+        }
+      ]
+    },
+    "K2": {
+      "best_years": [
+        2023
+      ],
+      "checks": {
+        "gecti": {
+          "1 rastgele aralığının alt ucu > 0": false,
+          "2 mevduat aralığının alt ucu > 0": false,
+          "3 sayılan yılların en az %60'ında yıllık rastgele farkı > 0": true,
+          "4 en iyi yıl çıkarılınca kalan rastgele farkı > 0": true,
+          "5 tekrar döneminde (2012-2020) rastgele farkı nokta tahmini > 0": true,
+          "6 D1: rastgele ve mevduat alt ucu > 0": false,
+          "6 D2: rastgele ve mevduat alt ucu > 0": false,
+          "6 D3: rastgele ve mevduat alt ucu > 0": false
+        },
+        "izleme": {
+          "1 rastgele aralığının alt ucu > 0": false,
+          "3 sayılan yılların en az %60'ında yıllık rastgele farkı > 0": true,
+          "4 en iyi yıl çıkarılınca kalan rastgele farkı > 0": true,
+          "5 tekrar döneminde (2012-2020) rastgele farkı nokta tahmini > 0": true,
+          "D1: rastgele alt ucu > 0 ve mevduat nokta tahmini > 0": false,
+          "D2: rastgele alt ucu > 0 ve mevduat nokta tahmini > 0": false,
+          "D3: rastgele alt ucu > 0 ve mevduat nokta tahmini > 0": false,
+          "mevduat farkı nokta tahmini > 0": true
+        },
+        "kaldi": {
+          "mevduat aralığının üst ucu < 0": false,
+          "rastgele aralığının üst ucu < +0,5": false
+        }
+      },
+      "counts": {
+        "dusen": 14,
+        "kirilma": 6,
+        "kirilma_payi": "0.004699",
+        "kirilma_payi_asar": false,
+        "olculebilir": 1277,
+        "olculemez": 0,
+        "secim": 1291,
+        "sinyal": 1277,
+        "sonuc": 1271
+      },
+      "n": 1271,
+      "n_m": 1271,
+      "reasons": [
+        "sıra K1'de kırıldı: K1 rastgele alt ucu > 0 değil"
+      ],
+      "repeat": {
+        "counts": {
+          "dusen": 0,
+          "kirilma": 6,
+          "kirilma_payi": "0.003974",
+          "kirilma_payi_asar": false,
+          "olculebilir": 1510,
+          "olculemez": 0,
+          "secim": 1510,
+          "sinyal": 1510,
+          "sonuc": 1504
+        },
+        "random": {
+          "chosen": "ay",
+          "clusters": [
+            {
+              "cluster": "hafta",
+              "groups": 302,
+              "high": "1.970779",
+              "low": "0.718526"
+            },
+            {
+              "cluster": "ay",
+              "groups": 79,
+              "high": "2.343242",
+              "low": "0.409299"
+            },
+            {
+              "cluster": "ceyrek",
+              "groups": 32,
+              "high": "2.184272",
+              "low": "0.456716"
+            }
+          ],
+          "high": "2.343242",
+          "low": "0.409299",
+          "mean": "1.344724",
+          "n": 1504
+        }
+      },
+      "tested": false,
+      "variants": {
+        "B1": {
+          "deposit": {
+            "chosen": "ceyrek",
+            "clusters": [
+              {
+                "cluster": "hafta",
+                "groups": 259,
+                "high": "3.465353",
+                "low": "-0.238693"
+              },
+              {
+                "cluster": "ay",
+                "groups": 64,
+                "high": "5.137860",
+                "low": "-1.713605"
+              },
+              {
+                "cluster": "ceyrek",
+                "groups": 23,
+                "high": "5.692675",
+                "low": "-2.430949"
+              }
+            ],
+            "high": "5.692675",
+            "low": "-2.430949",
+            "mean": "1.572601",
+            "n": 1277
+          },
+          "included": 1277,
+          "random": {
+            "chosen": "ay",
+            "clusters": [
+              {
+                "cluster": "hafta",
+                "groups": 259,
+                "high": "1.720102",
+                "low": "-0.277494"
+              },
+              {
+                "cluster": "ay",
+                "groups": 64,
+                "high": "2.375529",
+                "low": "-0.884732"
+              },
+              {
+                "cluster": "ceyrek",
+                "groups": 23,
+                "high": "2.284921",
+                "low": "-0.955726"
+              }
+            ],
+            "high": "2.375529",
+            "low": "-0.884732",
+            "mean": "0.709670",
+            "n": 1277
+          }
+        },
+        "D1": {
+          "deposit": {
+            "chosen": "ceyrek",
+            "clusters": [
+              {
+                "cluster": "hafta",
+                "groups": 259,
+                "high": "3.071752",
+                "low": "-0.483962"
+              },
+              {
+                "cluster": "ay",
+                "groups": 64,
+                "high": "4.715739",
+                "low": "-1.927318"
+              },
+              {
+                "cluster": "ceyrek",
+                "groups": 23,
+                "high": "5.164402",
+                "low": "-2.507397"
+              }
+            ],
+            "high": "5.164402",
+            "low": "-2.507397",
+            "mean": "1.261237",
+            "n": 1271
+          },
+          "included": 1271,
+          "random": {
+            "chosen": "ceyrek",
+            "clusters": [
+              {
+                "cluster": "hafta",
+                "groups": 259,
+                "high": "1.628288",
+                "low": "-0.267674"
+              },
+              {
+                "cluster": "ay",
+                "groups": 64,
+                "high": "2.215114",
+                "low": "-0.840706"
+              },
+              {
+                "cluster": "ceyrek",
+                "groups": 23,
+                "high": "2.157808",
+                "low": "-0.953210"
+              }
+            ],
+            "high": "2.157808",
+            "low": "-0.953210",
+            "mean": "0.665429",
+            "n": 1271
+          }
+        },
+        "D2": {
+          "deposit": {
+            "chosen": "ceyrek",
+            "clusters": [
+              {
+                "cluster": "hafta",
+                "groups": 259,
+                "high": "2.792555",
+                "low": "-0.748211"
+              },
+              {
+                "cluster": "ay",
+                "groups": 64,
+                "high": "4.427954",
+                "low": "-2.183757"
+              },
+              {
+                "cluster": "ceyrek",
+                "groups": 23,
+                "high": "4.866816",
+                "low": "-2.767165"
+              }
+            ],
+            "high": "4.866816",
+            "low": "-2.767165",
+            "mean": "0.989166",
+            "n": 1271
+          },
+          "included": 1271,
+          "random": {
+            "chosen": "ceyrek",
+            "clusters": [
+              {
+                "cluster": "hafta",
+                "groups": 259,
+                "high": "1.620169",
+                "low": "-0.266337"
+              },
+              {
+                "cluster": "ay",
+                "groups": 64,
+                "high": "2.204068",
+                "low": "-0.836509"
+              },
+              {
+                "cluster": "ceyrek",
+                "groups": 23,
+                "high": "2.147048",
+                "low": "-0.948453"
+              }
+            ],
+            "high": "2.147048",
+            "low": "-0.948453",
+            "mean": "0.662113",
+            "n": 1271
+          }
+        },
+        "D3": {
+          "deposit": {
+            "chosen": "ceyrek",
+            "clusters": [
+              {
+                "cluster": "hafta",
+                "groups": 259,
+                "high": "3.309736",
+                "low": "-0.267359"
+              },
+              {
+                "cluster": "ay",
+                "groups": 64,
+                "high": "4.953931",
+                "low": "-1.704718"
+              },
+              {
+                "cluster": "ceyrek",
+                "groups": 23,
+                "high": "5.396819",
+                "low": "-2.330219"
+              }
+            ],
+            "high": "5.396819",
+            "low": "-2.330219",
+            "mean": "1.489484",
+            "n": 1268
+          },
+          "included": 1268,
+          "random": {
+            "chosen": "ceyrek",
+            "clusters": [
+              {
+                "cluster": "hafta",
+                "groups": 259,
+                "high": "1.649363",
+                "low": "-0.231918"
+              },
+              {
+                "cluster": "ay",
+                "groups": 64,
+                "high": "2.230974",
+                "low": "-0.795940"
+              },
+              {
+                "cluster": "ceyrek",
+                "groups": 23,
+                "high": "2.170126",
+                "low": "-0.898689"
+              }
+            ],
+            "high": "2.170126",
+            "low": "-0.898689",
+            "mean": "0.696966",
+            "n": 1268
+          }
+        },
+        "ana": {
+          "deposit": {
+            "chosen": "ceyrek",
+            "clusters": [
+              {
+                "cluster": "hafta",
+                "groups": 259,
+                "high": "3.314661",
+                "low": "-0.244218"
+              },
+              {
+                "cluster": "ay",
+                "groups": 64,
+                "high": "4.958414",
+                "low": "-1.686511"
+              },
+              {
+                "cluster": "ceyrek",
+                "groups": 23,
+                "high": "5.398977",
+                "low": "-2.273169"
+              }
+            ],
+            "high": "5.398977",
+            "low": "-2.273169",
+            "mean": "1.501971",
+            "n": 1271
+          },
+          "included": 1271,
+          "random": {
+            "chosen": "ceyrek",
+            "clusters": [
+              {
+                "cluster": "hafta",
+                "groups": 259,
+                "high": "1.628288",
+                "low": "-0.267674"
+              },
+              {
+                "cluster": "ay",
+                "groups": 64,
+                "high": "2.215114",
+                "low": "-0.840706"
+              },
+              {
+                "cluster": "ceyrek",
+                "groups": 23,
+                "high": "2.157808",
+                "low": "-0.953210"
+              }
+            ],
+            "high": "2.157808",
+            "low": "-0.953210",
+            "mean": "0.665429",
+            "n": 1271
+          }
+        }
+      },
+      "verdict": "SINANMADI",
+      "without_best": [
+        {
+          "random_mean": "0.346091",
+          "year": 2023
+        }
+      ],
+      "years": [
+        {
+          "counted": true,
+          "positive": true,
+          "random_mean": "0.062046",
+          "random_n": 203,
+          "results": 203,
+          "year": 2021
+        },
+        {
+          "counted": true,
+          "positive": true,
+          "random_mean": "0.048969",
+          "random_n": 257,
+          "results": 257,
+          "year": 2022
+        },
+        {
+          "counted": true,
+          "positive": true,
+          "random_mean": "1.963138",
+          "random_n": 251,
+          "results": 251,
+          "year": 2023
+        },
+        {
+          "counted": true,
+          "positive": false,
+          "random_mean": "-0.511689",
+          "random_n": 203,
+          "results": 203,
+          "year": 2024
+        },
+        {
+          "counted": true,
+          "positive": true,
+          "random_mean": "1.916979",
+          "random_n": 175,
+          "results": 175,
+          "year": 2025
+        },
+        {
+          "counted": true,
+          "positive": true,
+          "random_mean": "0.528758",
+          "random_n": 182,
+          "results": 182,
+          "year": 2026
+        }
+      ]
+    },
+    "K3": {
+      "best_years": [
+        2023
+      ],
+      "checks": {
+        "gecti": {
+          "1 rastgele aralığının alt ucu > 0": false,
+          "2 mevduat aralığının alt ucu > 0": false,
+          "3 sayılan yılların en az %60'ında yıllık rastgele farkı > 0": false,
+          "4 en iyi yıl çıkarılınca kalan rastgele farkı > 0": false,
+          "5 tekrar döneminde (2012-2020) rastgele farkı nokta tahmini > 0": true,
+          "6 D1: rastgele ve mevduat alt ucu > 0": false,
+          "6 D2: rastgele ve mevduat alt ucu > 0": false,
+          "6 D3: rastgele ve mevduat alt ucu > 0": false
+        },
+        "izleme": {
+          "1 rastgele aralığının alt ucu > 0": false,
+          "3 sayılan yılların en az %60'ında yıllık rastgele farkı > 0": false,
+          "4 en iyi yıl çıkarılınca kalan rastgele farkı > 0": false,
+          "5 tekrar döneminde (2012-2020) rastgele farkı nokta tahmini > 0": true,
+          "D1: rastgele alt ucu > 0 ve mevduat nokta tahmini > 0": false,
+          "D2: rastgele alt ucu > 0 ve mevduat nokta tahmini > 0": false,
+          "D3: rastgele alt ucu > 0 ve mevduat nokta tahmini > 0": false,
+          "mevduat farkı nokta tahmini > 0": true
+        },
+        "kaldi": {
+          "mevduat aralığının üst ucu < 0": false,
+          "rastgele aralığının üst ucu < +1,5": false
+        }
+      },
+      "counts": {
+        "dusen": 14,
+        "kirilma": 49,
+        "kirilma_payi": "0.033288",
+        "kirilma_payi_asar": false,
+        "olculebilir": 1472,
+        "olculemez": 0,
+        "secim": 1486,
+        "sinyal": 1472,
+        "sonuc": 1423
+      },
+      "n": 1423,
+      "n_m": 1423,
+      "reasons": [
+        "sıra K1'de kırıldı: K1 rastgele alt ucu > 0 değil"
+      ],
+      "repeat": {
+        "counts": {
+          "dusen": 0,
+          "kirilma": 21,
+          "kirilma_payi": "0.008936",
+          "kirilma_payi_asar": false,
+          "olculebilir": 2350,
+          "olculemez": 0,
+          "secim": 2350,
+          "sinyal": 2350,
+          "sonuc": 2329
+        },
+        "random": {
+          "chosen": "yariyil",
+          "clusters": [
+            {
+              "cluster": "ceyrek",
+              "groups": 36,
+              "high": "4.411649",
+              "low": "-0.022196"
+            },
+            {
+              "cluster": "yariyil",
+              "groups": 18,
+              "high": "4.506204",
+              "low": "-0.192345"
+            }
+          ],
+          "high": "4.506204",
+          "low": "-0.192345",
+          "mean": "2.122651",
+          "n": 2329
+        }
+      },
+      "tested": false,
+      "variants": {
+        "B1": {
+          "deposit": {
+            "chosen": "ceyrek",
+            "clusters": [
+              {
+                "cluster": "ceyrek",
+                "groups": 23,
+                "high": "21.922852",
+                "low": "-6.559755"
+              },
+              {
+                "cluster": "yariyil",
+                "groups": 12,
+                "high": "19.828802",
+                "low": "-6.648654"
+              }
+            ],
+            "high": "21.922852",
+            "low": "-6.559755",
+            "mean": "6.267042",
+            "n": 1472
+          },
+          "included": 1472,
+          "random": {
+            "chosen": "ceyrek",
+            "clusters": [
+              {
+                "cluster": "ceyrek",
+                "groups": 23,
+                "high": "5.733792",
+                "low": "-4.486987"
+              },
+              {
+                "cluster": "yariyil",
+                "groups": 12,
+                "high": "3.355358",
+                "low": "-2.821388"
+              }
+            ],
+            "high": "5.733792",
+            "low": "-4.486987",
+            "mean": "0.426569",
+            "n": 1472
+          }
+        },
+        "D1": {
+          "deposit": {
+            "chosen": "ceyrek",
+            "clusters": [
+              {
+                "cluster": "ceyrek",
+                "groups": 23,
+                "high": "18.653191",
+                "low": "-6.895227"
+              },
+              {
+                "cluster": "yariyil",
+                "groups": 12,
+                "high": "17.297489",
+                "low": "-7.237482"
+              }
+            ],
+            "high": "18.653191",
+            "low": "-6.895227",
+            "mean": "4.714706",
+            "n": 1423
+          },
+          "included": 1423,
+          "random": {
+            "chosen": "ceyrek",
+            "clusters": [
+              {
+                "cluster": "ceyrek",
+                "groups": 23,
+                "high": "4.113197",
+                "low": "-4.444181"
+              },
+              {
+                "cluster": "yariyil",
+                "groups": 12,
+                "high": "2.955158",
+                "low": "-3.435944"
+              }
+            ],
+            "high": "4.113197",
+            "low": "-4.444181",
+            "mean": "-0.139294",
+            "n": 1423
+          }
+        },
+        "D2": {
+          "deposit": {
+            "chosen": "ceyrek",
+            "clusters": [
+              {
+                "cluster": "ceyrek",
+                "groups": 23,
+                "high": "19.072578",
+                "low": "-6.153519"
+              },
+              {
+                "cluster": "yariyil",
+                "groups": 12,
+                "high": "17.654473",
+                "low": "-6.456745"
+              }
+            ],
+            "high": "19.072578",
+            "low": "-6.153519",
+            "mean": "5.281485",
+            "n": 1423
+          },
+          "included": 1423,
+          "random": {
+            "chosen": "ceyrek",
+            "clusters": [
+              {
+                "cluster": "ceyrek",
+                "groups": 23,
+                "high": "4.092682",
+                "low": "-4.422016"
+              },
+              {
+                "cluster": "yariyil",
+                "groups": 12,
+                "high": "2.940419",
+                "low": "-3.418806"
+              }
+            ],
+            "high": "4.092682",
+            "low": "-4.422016",
+            "mean": "-0.138600",
+            "n": 1423
+          }
+        },
+        "D3": {
+          "deposit": {
+            "chosen": "yariyil",
+            "clusters": [
+              {
+                "cluster": "ceyrek",
+                "groups": 23,
+                "high": "21.004203",
+                "low": "-5.020307"
+              },
+              {
+                "cluster": "yariyil",
+                "groups": 12,
+                "high": "21.808937",
+                "low": "-5.855486"
+              }
+            ],
+            "high": "21.808937",
+            "low": "-5.855486",
+            "mean": "6.838708",
+            "n": 1385
+          },
+          "included": 1385,
+          "random": {
+            "chosen": "ceyrek",
+            "clusters": [
+              {
+                "cluster": "ceyrek",
+                "groups": 23,
+                "high": "4.698816",
+                "low": "-3.338802"
+              },
+              {
+                "cluster": "yariyil",
+                "groups": 12,
+                "high": "4.359361",
+                "low": "-2.784325"
+              }
+            ],
+            "high": "4.698816",
+            "low": "-3.338802",
+            "mean": "0.667280",
+            "n": 1385
+          }
+        },
+        "ana": {
+          "deposit": {
+            "chosen": "ceyrek",
+            "clusters": [
+              {
+                "cluster": "ceyrek",
+                "groups": 23,
+                "high": "19.697657",
+                "low": "-5.650597"
+              },
+              {
+                "cluster": "yariyil",
+                "groups": 12,
+                "high": "18.271488",
+                "low": "-5.955149"
+              }
+            ],
+            "high": "19.697657",
+            "low": "-5.650597",
+            "mean": "5.839395",
+            "n": 1423
+          },
+          "included": 1423,
+          "random": {
+            "chosen": "ceyrek",
+            "clusters": [
+              {
+                "cluster": "ceyrek",
+                "groups": 23,
+                "high": "4.113197",
+                "low": "-4.444181"
+              },
+              {
+                "cluster": "yariyil",
+                "groups": 12,
+                "high": "2.955158",
+                "low": "-3.435944"
+              }
+            ],
+            "high": "4.113197",
+            "low": "-4.444181",
+            "mean": "-0.139294",
+            "n": 1423
+          }
+        }
+      },
+      "verdict": "SINANMADI",
+      "without_best": [
+        {
+          "random_mean": "-1.212813",
+          "year": 2023
+        }
+      ],
+      "years": [
+        {
+          "counted": true,
+          "positive": false,
+          "random_mean": "-5.927610",
+          "random_n": 258,
+          "results": 258,
+          "year": 2021
+        },
+        {
+          "counted": true,
+          "positive": true,
+          "random_mean": "1.832338",
+          "random_n": 237,
+          "results": 237,
+          "year": 2022
+        },
+        {
+          "counted": true,
+          "positive": true,
+          "random_mean": "5.205748",
+          "random_n": 238,
+          "results": 238,
+          "year": 2023
+        },
+        {
+          "counted": true,
+          "positive": false,
+          "random_mean": "-1.435286",
+          "random_n": 253,
+          "results": 253,
+          "year": 2024
+        },
+        {
+          "counted": true,
+          "positive": true,
+          "random_mean": "1.065807",
+          "random_n": 260,
+          "results": 260,
+          "year": 2025
+        },
+        {
+          "counted": true,
+          "positive": false,
+          "random_mean": "-1.446931",
+          "random_n": 177,
+          "results": 177,
+          "year": 2026
+        }
+      ]
+    }
+  },
+  "kip": "GERCEK",
+  "parameters": {
+    "bootstrap_draws": 10000,
+    "bootstrap_seed": 20261224,
+    "break_share_pct": 5,
+    "clusters": {
+      "K1": [
+        "hafta",
+        "ay",
+        "ceyrek"
+      ],
+      "K2": [
+        "hafta",
+        "ay",
+        "ceyrek"
+      ],
+      "K3": [
+        "ceyrek",
+        "yariyil"
+      ]
+    },
+    "file_digits": 6,
+    "info": [
+      "B1"
+    ],
+    "min_results": 300,
+    "min_year_results": 30,
+    "order": [
+      "K1",
+      "K2",
+      "K3"
+    ],
+    "percentile_method": "linear",
+    "percentiles": {
+      "mevduat": [
+        0.8333333333333334,
+        99.16666666666667
+      ],
+      "rastgele": [
+        2.5,
+        97.5
+      ]
+    },
+    "sensitivities": [
+      "D1",
+      "D2",
+      "D3"
+    ],
+    "threshold": {
+      "K1": "0.500000",
+      "K2": "0.500000",
+      "K3": "1.500000"
+    },
+    "value_digits": 10,
+    "year_share_pct": 60
+  },
+  "random_draws": 1000
+}

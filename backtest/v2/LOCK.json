@@ -1,0 +1,22 @@
+{
+  "artifact_sha256": {
+    "backtest-v2-attempt-a1.zip": "04cf5ea225f206b4e9af89c29af5747134b4c909b1765c6e3f24dfae60d94fd9",
+    "backtest-v2-hukum-a1.zip": "6f895c7eb46fd5dacc774c31c637a17f84fc4cc74bb866864ee7d5496c2dca29",
+    "backtest-v2-rapor-a1.zip": "4a6d23244085b0d57ceb6bfef7be9f1d9af3fa930e0209655a4be2728cbd50c2"
+  },
+  "bundle_sha256": "6afd7489927b0ff9bb9e66fecb09a8f09b13c6326a24bee1a3704ac196445a67",
+  "freeze_commit": "d05d7efd615922d44a0f2068b5959122f6c66767",
+  "freeze_run_id": 51931110484,
+  "note": "Gerçek koşu bir kez yapıldı, tekrarlanmaz.",
+  "parameters_sha256": "1679e41d40befd9b4ec28d53bd11a49ca8c686e91d829dc6cf70bc0e7d948d9d",
+  "results_path": "backtest/v2/results/53189032663/",
+  "rules_fingerprint": "9873fb4897e9ca3ead9accdd03df9cf50a760db4a63087977606d4b1636d6a64",
+  "run_attempt": 1,
+  "run_commit": "d05d7efd615922d44a0f2068b5959122f6c66767",
+  "run_id": 53189032663,
+  "verdicts": {
+    "K1": "KARARSIZ",
+    "K2": "SINANMADI",
+    "K3": "SINANMADI"
+  }
+}
